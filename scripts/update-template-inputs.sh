@@ -7,7 +7,7 @@ RAW_BASE="https://raw.githubusercontent.com/Comfy-Org/workflow_templates"
 OUTPUT_FILE="nix/template-inputs.nix"
 cd "$(dirname "$0")/.."
 
-for cmd in curl jq nix-prefetch-url python3; do
+for cmd in git curl jq nix-prefetch-url python3; do
   command -v "$cmd" >/dev/null || { echo "Missing required command: $cmd" >&2; exit 1; }
 done
 
@@ -39,6 +39,11 @@ while IFS= read -r entry; do
   [[ -n "$URL" && "$URL" != "null" ]] || continue
   FILENAME=$(basename "$FILE_PATH")
   URL_ENC="${BASE_URL}/$(python3 -c 'import sys, urllib.parse; print(urllib.parse.quote(sys.argv[1]))' "$FILENAME")"
+  if [[ "$URL" != "$URL_ENC" && "$URL" != "${BASE_URL}/${FILENAME}" ]]; then
+    echo " WARN: unexpected URL layout for $FILENAME ($URL)" >&2
+    FAILED=$((FAILED + 1))
+    continue
+  fi
   SAFE_NAME=${FILENAME//[!A-Za-z0-9+._?=-]/_}
   COUNT=$((COUNT + 1))
   printf "\r  [%d/%d] %s" "$COUNT" "$TOTAL" "$FILENAME"
@@ -55,11 +60,7 @@ printf "\r%80s\r" ""
 cat >> "$OUT" <<'EOF'
   };
   encode =
-    name:
-    builtins.replaceStrings
-      [ " " "#" "%" "&" "+" ]
-      [ "%20" "%23" "%25" "%26" "%2B" ]
-      name;
+    name: builtins.replaceStrings [ " " "#" "%" "&" "+" ] [ "%20" "%23" "%25" "%26" "%2B" ] name;
   inputFiles = pkgs.lib.mapAttrs (name: hash: {
     url = "${baseUrl}/${encode name}";
     inherit hash;

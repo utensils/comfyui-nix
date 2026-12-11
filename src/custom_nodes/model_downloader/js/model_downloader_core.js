@@ -149,7 +149,7 @@
   function guessDirectoryFromUrl(url) {
     try {
       const segs = new URL(url).pathname.toLowerCase().split('/');
-      return segs.find(s => KNOWN_DIRS.has(s)) || segs.map(s => ALIASES[s]).find(Boolean) || '';
+      return segs.find(s => KNOWN_DIRS.has(s)) || segs.map(s => (Object.hasOwn(ALIASES, s) ? ALIASES[s] : '')).find(Boolean) || '';
     } catch { return ''; }
   }
 

@@ -15,7 +15,8 @@ NODE_DISPLAY_NAME_MAPPINGS: dict[str, str] = {}
 
 _CURRENT_DIR = os.path.dirname(os.path.realpath(__file__))
 WEB_DIRECTORY = os.path.join(_CURRENT_DIR, "js")
-os.makedirs(WEB_DIRECTORY, exist_ok=True)
+if not os.path.exists(WEB_DIRECTORY):
+    os.makedirs(WEB_DIRECTORY, exist_ok=True)
 if _CURRENT_DIR not in sys.path:
     sys.path.insert(0, _CURRENT_DIR)
 

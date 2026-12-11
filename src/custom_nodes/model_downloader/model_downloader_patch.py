@@ -12,9 +12,12 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 from urllib.parse import urlparse
 
+import aiohttp
 import folder_paths  # type: ignore[import-not-found]
 from aiohttp import ClientSession, ClientTimeout, web
 from server import PromptServer  # type: ignore[import-not-found]
+
+_CLIENT_ERROR: type[BaseException] = getattr(aiohttp, "ClientError", OSError)
 
 if TYPE_CHECKING:
     from aiohttp import ClientResponse
@@ -116,6 +119,16 @@ async def _parse_request_data(request: web.Request) -> dict[str, Any]:
     return data
 
 
+def _is_safe_filename(filename: str) -> bool:
+    return (
+        bool(filename)
+        and filename not in (".", "..")
+        and "/" not in filename
+        and "\\" not in filename
+        and os.path.basename(filename) == filename
+    )
+
+
 async def download_model(request: web.Request) -> web.Response:
     """Queue a non-blocking background model download and return immediately."""
     try:
@@ -123,19 +136,21 @@ async def download_model(request: web.Request) -> web.Response:
         url, folder, filename = data.get("url"), data.get("folder"), data.get("filename")
         if not url or not folder or not filename:
             return web.json_response({"success": False, "error": "Missing required parameters"})
+        if not _is_safe_filename(str(filename)):
+            return web.json_response({"success": False, "error": f"Invalid filename: {filename}"})
 
         try:
             paths = folder_paths.get_folder_paths(folder)
         except KeyError:
             paths = []
-        if not paths:
-            return web.json_response({"success": False, "error": f"Invalid folder: {folder}"})
-
-        full_path = _find_writable_path(paths, filename)
-        if full_path is None:
-            return web.json_response(
-                {"success": False, "error": f"No writable directory for folder: {folder}"}
+        full_path = _find_writable_path(paths, filename) if paths else None
+        if not paths or full_path is None:
+            err = (
+                f"Invalid folder: {folder}"
+                if not paths
+                else f"No writable directory for folder: {folder}"
             )
+            return web.json_response({"success": False, "error": err})
 
         download_id = f"{folder}_{filename}_{int(time.time())}"
         active_downloads[download_id] = {
@@ -191,7 +206,7 @@ async def download_file(download_id: str, url: str, full_path: str) -> None:
                 )
         await asyncio.sleep(60)
         active_downloads.pop(download_id, None)
-    except (OSError, TimeoutError):
+    except (OSError, TimeoutError, _CLIENT_ERROR):
         logger.exception("Error downloading file")
         if dl := active_downloads.get(download_id):
             dl.update(status="error", error="Download failed", end_time=time.time())
@@ -241,7 +256,7 @@ async def _fetch_content_length(
                 and (dl := active_downloads.get(download_id))
             ):
                 dl.update(total_size=int(cl), content_type=resp.headers.get("content-type", ""))
-    except (OSError, TimeoutError) as err:
+    except (OSError, TimeoutError, _CLIENT_ERROR) as err:
         logger.warning("HEAD request failed: %s", err)
 
 
@@ -348,6 +363,8 @@ async def resolve_folder(request: web.Request) -> web.Response:
     filename = request.match_info.get("filename", "")
     if not filename:
         return web.json_response({"success": False, "error": "Missing filename"})
+    if not _is_safe_filename(filename):
+        return web.json_response({"success": False, "error": f"Invalid filename: {filename}"})
     for folder_name, (paths, _exts) in folder_paths.folder_names_and_paths.items():
         if folder_name != "custom_nodes" and any(
             os.path.isfile(os.path.join(d, filename)) for d in paths

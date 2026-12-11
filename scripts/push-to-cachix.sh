@@ -40,7 +40,7 @@ fi
 
 # Skip intermediate Rust/Cargo artifacts that aren't useful to consumers.
 ALL_PATHS=$(grep -vE '/(Cargo\.lock|Cargo\.toml|\.cargo-checksum\.json)$' <<< "$ALL_PATHS" || true)
-TOTAL_COUNT=$(grep -c '^' <<< "$ALL_PATHS" || echo 0)
+TOTAL_COUNT=$(grep -c '.' <<< "$ALL_PATHS" || true)
 echo "Cache: $CACHE_NAME | Paths: $TOTAL_COUNT | Build deps: $PUSH_BUILD_DEPS | Dry run: $DRY_RUN"
 
 if [[ "$DRY_RUN" == true ]]; then

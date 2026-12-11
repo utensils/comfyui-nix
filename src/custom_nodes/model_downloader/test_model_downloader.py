@@ -37,7 +37,9 @@ sys.modules["server"] = _server_mock
 
 import model_downloader_patch as mdp  # noqa: E402
 
-_CLEAR_HF_ENV = dict.fromkeys(("HF_TOKEN", "HUGGINGFACE_HUB_TOKEN", "HUGGINGFACE_TOKEN"), "")
+_CLEAR_HF_ENV = dict.fromkeys(
+    ("HF_HOME", "HF_TOKEN", "HUGGINGFACE_HUB_TOKEN", "HUGGINGFACE_TOKEN"), ""
+)
 
 
 @pytest.fixture(autouse=True)

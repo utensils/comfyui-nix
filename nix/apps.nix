@@ -20,10 +20,18 @@ let
     };
   mkDockerApp =
     appName: pkgAttr: description: runHint:
+    let
+      isArchive = lib.hasPrefix "dockerImageLinux" pkgAttr;
+      loadCmd =
+        if isArchive then
+          "docker load < ${packages.${pkgAttr}}"
+        else
+          "${packages.${pkgAttr}} | docker load";
+    in
     lib.optionalAttrs (packages ? ${pkgAttr}) {
       ${appName} = mkApp appName description ''
-        echo "Streaming ${description}..."
-        ${packages.${pkgAttr}} | docker load
+        echo "Loading ${description}..."
+        ${loadCmd}
         echo "Loaded! Run with: ${runHint}"
       '' [ pkgs.docker ];
     };

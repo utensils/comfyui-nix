@@ -146,18 +146,25 @@ let
   libraryPathSetup =
     if p.isDarwin then
       ''export DYLD_LIBRARY_PATH="${libPath}''${DYLD_LIBRARY_PATH:+:$DYLD_LIBRARY_PATH}"''
-    else if useRocm then
-      ''
-        export LD_LIBRARY_PATH="${python.pkgs.torch}/${python.sitePackages}/torch/lib:${libPath}''${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
-        [[ -d "/run/opengl-driver/lib" ]] && export LD_LIBRARY_PATH="$LD_LIBRARY_PATH:/run/opengl-driver/lib"
-        # Bundled rocprofiler-register races with HIP init (ROCm/rocm-systems#10196).
-        export ROCPROFILER_REGISTER_ENABLED="''${ROCPROFILER_REGISTER_ENABLED:-0}"
-      ''
     else
       ''
-        export LD_LIBRARY_PATH="${libPath}''${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
-        [[ -d "/run/opengl-driver/lib" ]] && export LD_LIBRARY_PATH="/run/opengl-driver/lib:$LD_LIBRARY_PATH"
-      '';
+        export CC="''${CC:-${lib.getExe' pkgs.stdenv.cc "cc"}}"
+        export CXX="''${CXX:-${lib.getExe' pkgs.stdenv.cc "c++"}}"
+      ''
+      + (
+        if useRocm then
+          ''
+            export LD_LIBRARY_PATH="${python.pkgs.torch}/${python.sitePackages}/torch/lib:${libPath}''${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+            [[ -d "/run/opengl-driver/lib" ]] && export LD_LIBRARY_PATH="$LD_LIBRARY_PATH:/run/opengl-driver/lib"
+            # Bundled rocprofiler-register races with HIP init (ROCm/rocm-systems#10196).
+            export ROCPROFILER_REGISTER_ENABLED="''${ROCPROFILER_REGISTER_ENABLED:-0}"
+          ''
+        else
+          ''
+            export LD_LIBRARY_PATH="${libPath}''${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+            [[ -d "/run/opengl-driver/lib" ]] && export LD_LIBRARY_PATH="/run/opengl-driver/lib:$LD_LIBRARY_PATH"
+          ''
+      );
 
   comfyUiLauncher = pkgs.writeShellApplication {
     name = "comfy-ui";
@@ -221,7 +228,7 @@ let
             rm -f "$target"
             copy_tpl "$input_file" "$target"
             new_state_lines+=("$filename=$file_hash")
-          elif [[ ! -e "$target" ]]; then
+          elif [[ ! -e "$target" && ! -L "$target" ]]; then
             copy_tpl "$input_file" "$target"
             new_state_lines+=("$filename=$file_hash")
           elif [[ -n "''${prev_templates[$filename]:-}" ]]; then
@@ -399,7 +406,9 @@ let
         fi
       ''}
 
-      [[ "$OPEN_BROWSER" == "true" ]] && (sleep 3 && ${browserCommand} "http://127.0.0.1:$PORT" 2>/dev/null) &
+      if [[ "$OPEN_BROWSER" == "true" ]]; then
+        (sleep 3 && ${browserCommand} "http://127.0.0.1:$PORT" 2>/dev/null) &
+      fi
 
       exec "${pythonRuntime}/bin/python" "${comfyuiSrc}/main.py" \
         --base-directory "$BASE_DIR" \
@@ -470,17 +479,28 @@ let
       }
       // removeAttrs extra [ "labels" ]
     );
+  dockerVariants = {
+    dockerImage = {
+      tag = "latest";
+    };
+    dockerImageCuda = {
+      tag = "cuda";
+      inherit gpuSupport;
+      labels."com.nvidia.volumes.needed" = "nvidia_driver";
+    };
+    dockerImageRocm = {
+      tag = "rocm";
+      inherit gpuSupport;
+    };
+    dockerImageXpu = {
+      tag = "xpu";
+      inherit gpuSupport;
+    };
+  };
 in
 {
   default = comfyUiPackage;
   vendoredPackages = vendored;
-  dockerImage = mkDocker "latest" { };
-  dockerImageCuda = mkDocker "cuda" {
-    inherit gpuSupport;
-    labels."com.nvidia.volumes.needed" = "nvidia_driver";
-  };
-  dockerImageRocm = mkDocker "rocm" { inherit gpuSupport; };
-  dockerImageXpu = mkDocker "xpu" { inherit gpuSupport; };
   inherit
     pythonRuntime
     comfyuiSrc
@@ -488,3 +508,10 @@ in
     frontendRoot
     ;
 }
+// lib.mapAttrs (_: cfg: mkDocker cfg.tag (removeAttrs cfg [ "tag" ])) dockerVariants
+// lib.mapAttrs' (
+  n: cfg:
+  lib.nameValuePair "${n}Archive" (
+    mkDocker cfg.tag (removeAttrs cfg [ "tag" ] // { stream = false; })
+  )
+) dockerVariants

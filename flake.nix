@@ -29,11 +29,7 @@
       versions = import ./nix/versions.nix;
     in
     flake-parts.lib.mkFlake { inherit inputs; } {
-      systems = [
-        "x86_64-linux"
-        "aarch64-linux"
-        "aarch64-darwin"
-      ];
+      systems = nixpkgs.lib.splitString " " "x86_64-linux aarch64-linux aarch64-darwin";
 
       perSystem =
         {
@@ -93,14 +89,7 @@
               path: _:
               let
                 rel = pkgs.lib.removePrefix (toString ./. + "/") (toString path);
-                excluded = [
-                  ".direnv"
-                  ".git"
-                  "data"
-                  "dist"
-                  "node_modules"
-                  "tmp"
-                ];
+                excluded = pkgs.lib.splitString " " ".direnv .git data dist node_modules tmp";
               in
               !pkgs.lib.any (pre: rel == pre || pkgs.lib.hasPrefix (pre + "/") rel) excluded
               && !pkgs.lib.hasPrefix "result" rel;
@@ -112,17 +101,11 @@
               packages = [
                 pyenv
                 pkgs.stdenv.cc
-                pkgs.libGL
-                pkgs.libGLU
-                pkgs.git
-                pkgs.nixfmt
-                pkgs.ruff
-                pkgs.pyright
-                pkgs.shellcheck
-                pkgs.jq
-                pkgs.curl
                 pkgs.python3Packages.pytest
               ]
+              ++ map (n: pkgs.${n}) (
+                pkgs.lib.splitString " " "libGL libGLU git nixfmt ruff pyright shellcheck jq curl"
+              )
               ++ pkgs.lib.optionals pkgs.stdenv.hostPlatform.isDarwin [ pkgs.apple-sdk_14 ];
               shellHook =
                 let
@@ -151,11 +134,13 @@
           packages = {
             default = nativePackages.default;
             comfyui = nativePackages.default;
-            dockerImageLinux = (mkComfyPackages pkgsLinuxX86 { }).dockerImage;
-            dockerImageLinuxCuda = (mkComfyPackages pkgsLinuxX86 { gpuSupport = "cuda"; }).dockerImageCuda;
-            dockerImageLinuxRocm = (mkComfyPackages pkgsLinuxX86 { gpuSupport = "rocm"; }).dockerImageRocm;
-            dockerImageLinuxXpu = (mkComfyPackages pkgsLinuxX86 { gpuSupport = "xpu"; }).dockerImageXpu;
-            dockerImageLinuxArm64 = (mkComfyPackages pkgsLinuxArm64 { }).dockerImage;
+            dockerImageLinux = (mkComfyPackages pkgsLinuxX86 { }).dockerImageArchive;
+            dockerImageLinuxCuda =
+              (mkComfyPackages pkgsLinuxX86 { gpuSupport = "cuda"; }).dockerImageCudaArchive;
+            dockerImageLinuxRocm =
+              (mkComfyPackages pkgsLinuxX86 { gpuSupport = "rocm"; }).dockerImageRocmArchive;
+            dockerImageLinuxXpu = (mkComfyPackages pkgsLinuxX86 { gpuSupport = "xpu"; }).dockerImageXpuArchive;
+            dockerImageLinuxArm64 = (mkComfyPackages pkgsLinuxArm64 { }).dockerImageArchive;
           }
           // pkgs.lib.optionalAttrs pkgs.stdenv.hostPlatform.isLinux {
             dockerImage = nativePackages.dockerImage;

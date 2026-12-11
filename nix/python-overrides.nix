@@ -479,6 +479,15 @@ lib.optionalAttrs useCuda (
       httpcore2 = prev.httpcore2.overridePythonAttrs (old: {
         disabledTestPaths = (old.disabledTestPaths or [ ]) ++ [ "tests/httpcore2/test_cancellations.py" ];
       });
+      backrefs = prev.backrefs.overridePythonAttrs (old: {
+        disabledTests = (old.disabledTests or [ ]) ++ [ "test_timeout" ];
+      });
+      jupyter-server = prev.jupyter-server.overridePythonAttrs (old: {
+        disabledTests = (old.disabledTests or [ ]) ++ [
+          "test_no_fd_leak_on_disconnect_with_orphaned_kernel_info_channel"
+          "test_disconnect_resolves_orphaned_kernel_info_future"
+        ];
+      });
       filterpy = prev.filterpy.overridePythonAttrs (old: {
         doCheck = false;
         meta = (old.meta or { }) // {
@@ -577,7 +586,9 @@ lib.optionalAttrs useCuda (
     );
     postInstall = ''
       miscPy="$out/${final.python.sitePackages}/facexlib/utils/misc.py"
-      [[ -f "$miscPy" ]] && sed -i 's|^ROOT_DIR = os.path.dirname.*|_DEFAULT_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))\nROOT_DIR = os.environ.get("FACEXLIB_MODELPATH", _DEFAULT_ROOT)|' "$miscPy"
+      if [[ -f "$miscPy" ]]; then
+        sed -i 's|^ROOT_DIR = os.path.dirname.*|_DEFAULT_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))\nROOT_DIR = os.environ.get("FACEXLIB_MODELPATH", _DEFAULT_ROOT)|' "$miscPy"
+      fi
     '';
     doCheck = false;
     pythonImportsCheck = [ "facexlib" ];

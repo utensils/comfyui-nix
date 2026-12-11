@@ -34,20 +34,13 @@ let
       package = packages.default;
     }
   ]
-  ++
-    lib.concatMap
-      (
-        b:
-        lib.optional (packages ? ${b}) {
-          gpuSupport = b;
-          package = packages.${b};
-        }
-      )
-      [
-        "cuda"
-        "rocm"
-        "xpu"
-      ];
+  ++ lib.concatMap (
+    b:
+    lib.optional (packages ? ${b}) {
+      gpuSupport = b;
+      package = packages.${b};
+    }
+  ) (lib.splitString " " "cuda rocm xpu");
 
   evalModule =
     serviceConfig:

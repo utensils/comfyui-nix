@@ -69,9 +69,13 @@ let
         in
         ''
           if [[ -e "${target}" || -L "${target}" ]]; then
-            [[ ! -L "${target}" || "$(readlink "${target}")" != "${src}" ]] && rm -rf "${target}"
+            if [[ ! -L "${target}" || "$(readlink "${target}")" != "${src}" ]]; then
+              rm -rf "${target}"
+            fi
           fi
-          [[ ! -e "${target}" ]] && ln -s "${src}" "${target}"
+          if [[ ! -e "${target}" && ! -L "${target}" ]]; then
+            ln -s "${src}" "${target}"
+          fi
         ''
       ) cfg.customNodes
     )}

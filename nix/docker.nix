@@ -49,30 +49,27 @@ in
       tag,
       comfyUiPackage,
       gpuSupport ? "none",
+      stream ? true,
       extraLabels ? { },
     }:
     let
       v = variants.${gpuSupport};
+      builder =
+        if stream then pkgs.dockerTools.streamLayeredImage else pkgs.dockerTools.buildLayeredImage;
     in
-    pkgs.dockerTools.streamLayeredImage {
+    builder {
       inherit name tag;
       created = versions.comfyui.releaseDate;
       maxLayers = 100;
+      extraCommands = "mkdir -m 1777 tmp";
       contents = [
         pkgs.dockerTools.fakeNss
-        pkgs.bash
-        pkgs.coreutils
-        pkgs.netcat
-        pkgs.git
-        pkgs.curl
-        pkgs.jq
-        pkgs.cacert
-        pkgs.glib
-        pkgs.libGL
-        pkgs.libGLU
         pkgs.stdenv.cc.cc.lib
         comfyUiPackage
       ]
+      ++ map (n: pkgs.${n}) (
+        lib.splitString " " "bash coreutils netcat git curl jq cacert glib libGL libGLU"
+      )
       ++ v.extraPaths;
       config = {
         Entrypoint = [ "/bin/comfy-ui" ];

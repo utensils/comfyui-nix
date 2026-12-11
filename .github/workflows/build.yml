@@ -26,6 +26,7 @@ jobs:
       - uses: ./.github/actions/setup-nix
       - name: Run fast checks
         run: |
+          nix flake check --no-build --print-build-logs
           nix build --no-link --print-build-logs \
             .#checks.x86_64-linux.ruff-check \
             .#checks.x86_64-linux.pyright-check \
@@ -91,15 +92,16 @@ jobs:
         run: |
           set -euo pipefail
           STREAMER=$(nix build --no-link --print-out-paths --max-jobs 1 --cores 2 ".#packages.x86_64-linux.${{ matrix.docker }}")
+          SKOPEO="$(nix build --no-link --print-out-paths --inputs-from . nixpkgs#skopeo)/bin/skopeo"
           if [[ "${GITHUB_REF}" == refs/tags/v* ]]; then
             PREFIX="${GITHUB_REF#refs/tags/v}"
           else
             PREFIX="latest"
           fi
-          TAG="${REGISTRY}/${IMAGE_NAME}:${PREFIX}${{ matrix.tag_suffix }}-amd64"
+          TAG="${REGISTRY}/${IMAGE_NAME,,}:${PREFIX}${{ matrix.tag_suffix }}-amd64"
           for i in 1 2 3; do
             echo "Push attempt ${i}/3 -> ${TAG}"
-            if "$STREAMER" | nix run --inputs-from . nixpkgs#skopeo -- --insecure-policy copy \
+            if "$STREAMER" | "$SKOPEO" --insecure-policy copy \
                 --image-parallel-copies 4 \
                 --dest-creds="${GITHUB_ACTOR}:${GITHUB_TOKEN}" \
                 docker-archive:/dev/stdin "docker://${TAG}"; then
@@ -130,15 +132,16 @@ jobs:
         run: |
           set -euo pipefail
           STREAMER=$(nix build --no-link --print-out-paths --max-jobs 1 --cores 2 .#packages.aarch64-linux.dockerImage)
+          SKOPEO="$(nix build --no-link --print-out-paths --inputs-from . nixpkgs#skopeo)/bin/skopeo"
           if [[ "${GITHUB_REF}" == refs/tags/v* ]]; then
             PREFIX="${GITHUB_REF#refs/tags/v}"
           else
             PREFIX="latest"
           fi
-          TAG="${REGISTRY}/${IMAGE_NAME}:${PREFIX}-arm64"
+          TAG="${REGISTRY}/${IMAGE_NAME,,}:${PREFIX}-arm64"
           for i in 1 2 3; do
             echo "Push attempt ${i}/3 -> ${TAG}"
-            if "$STREAMER" | nix run --inputs-from . nixpkgs#skopeo -- --insecure-policy copy \
+            if "$STREAMER" | "$SKOPEO" --insecure-policy copy \
                 --image-parallel-copies 4 \
                 --dest-creds="${GITHUB_ACTOR}:${GITHUB_TOKEN}" \
                 docker-archive:/dev/stdin "docker://${TAG}"; then
@@ -153,6 +156,7 @@ jobs:
     if: github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     permissions:
+      contents: read
       packages: write
     steps:
       - uses: actions/checkout@v7
@@ -166,21 +170,26 @@ jobs:
         run: |
           set -euo pipefail
           VERSION=$(grep -m1 'version = ' nix/versions.nix | sed 's/.*"\(.*\)".*/\1/')
-          IMAGE="${REGISTRY}/${IMAGE_NAME}"
+          IMAGE="${REGISTRY}/${IMAGE_NAME,,}"
           if [[ "${GITHUB_REF}" == refs/tags/v* ]]; then
             SRC_PREFIX="${GITHUB_REF#refs/tags/v}"
             VERSION="${SRC_PREFIX}"
+            CPU_TAGS=(-t "${IMAGE}:${VERSION}")
           else
             SRC_PREFIX="latest"
+            CPU_TAGS=(-t "${IMAGE}:latest" -t "${IMAGE}:${VERSION}")
           fi
 
-          docker buildx imagetools create \
-            -t "${IMAGE}:latest" -t "${IMAGE}:${VERSION}" \
+          docker buildx imagetools create "${CPU_TAGS[@]}" \
             "${IMAGE}:${SRC_PREFIX}-amd64" "${IMAGE}:${SRC_PREFIX}-arm64"
 
           for v in cuda rocm xpu; do
-            docker buildx imagetools create \
-              -t "${IMAGE}:latest-${v}" -t "${IMAGE}:${VERSION}-${v}" \
+            if [[ "${GITHUB_REF}" == refs/tags/v* ]]; then
+              GPU_TAGS=(-t "${IMAGE}:${VERSION}-${v}")
+            else
+              GPU_TAGS=(-t "${IMAGE}:latest-${v}" -t "${IMAGE}:${VERSION}-${v}")
+            fi
+            docker buildx imagetools create "${GPU_TAGS[@]}" \
               "${IMAGE}:${SRC_PREFIX}-${v}-amd64"
           done
 
