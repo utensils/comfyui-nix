@@ -17,6 +17,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   ([#92](https://github.com/utensils/comfyui-nix/issues/92))
 
 ### Fixed
+- Intel XPU (and MPS) builds no longer fall back to CPU in
+  `comfy/model_management.py`: `nix/patches/comfyui-cpu-fallback.patch` now
+  checks `xpu_available` and `torch.backends.mps.is_available()` before
+  clobbering `cpu_state` to `CPUState.CPU`.
+  ([#56](https://github.com/utensils/comfyui-nix/issues/56))
 - CUDA builds point Triton's `TRITON_PTXAS_BLACKWELL_PATH` at the bundled CUDA
   13 `ptxas`. Triton looks up a separate `ptxas-blackwell` for sm_100 and newer
   architectures, so every Triton kernel failed on Blackwell GPUs with

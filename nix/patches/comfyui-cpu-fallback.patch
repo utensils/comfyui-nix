@@ -1,13 +1,17 @@
 --- a/comfy/model_management.py
 +++ b/comfy/model_management.py
-@@ -95,6 +95,12 @@ try:
+@@ -136,6 +136,16 @@ try:
  except:
      pass
-
-+# Fallback to CPU if CUDA is not available and we're not on MPS
-+# This fixes running on Linux systems without NVIDIA GPUs
+ 
++# Fallback to CPU only if no supported GPU backend is available.
++# Checking only CUDA clobbered cpu_state to CPU on Intel XPU (and MPS) hosts.
 +if cpu_state == CPUState.GPU:
-+    if not torch.cuda.is_available():
++    if not (
++        torch.cuda.is_available()
++        or xpu_available
++        or (hasattr(torch.backends, "mps") and torch.backends.mps.is_available())
++    ):
 +        cpu_state = CPUState.CPU
 +
  try:
