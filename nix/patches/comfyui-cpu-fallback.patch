@@ -1,6 +1,6 @@
 --- a/comfy/model_management.py
 +++ b/comfy/model_management.py
-@@ -136,6 +136,16 @@ try:
+@@ -121,6 +121,16 @@ try:
  except:
      pass
  

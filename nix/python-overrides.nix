@@ -102,19 +102,10 @@ let
   # CUDA libraries needed by PyTorch wheels (for auto-patchelf).
   #
   # These replace the `nvidia-*` PyPI wheels the torch wheel asks for, which we
-  # strip from its metadata. nixpkgs does not always carry the exact versions
-  # PyTorch pinned, and because the SONAMEs match, auto-patchelf accepts the
-  # substitution silently — any mismatch surfaces only at runtime. Current deltas
-  # against `torch-2.10.0+cu130`:
-  #
-  #   cuDNN         wheel wants 9.15.1.9  nixpkgs has 9.13.0.50  (older — risky direction)
-  #   NCCL          wheel wants 2.28.9    nixpkgs has 2.28.7     (older — risky direction)
-  #   cuSPARSELt    wheel wants 0.8.0     nixpkgs has 0.8.1.1    (newer — safe direction)
-  #
-  # The cuDNN/NCCL deltas are latent, not active: every symbol libtorch_cuda.so
-  # imports from them is still exported by the older builds. They clear once the
-  # nixpkgs input is bumped, which is blocked on the vendored-wheel metadata work
-  # in https://github.com/utensils/comfyui-nix/issues/81
+  # strip from its metadata. On the pinned November nixpkgs, `cudaPackages_13`
+  # provides CUDA 13.4 (`cuDNN 9.27`, `NCCL 2.32`, `cuSPARSELt 0.10`), all of
+  # which are newer than `torch-2.10.0+cu130`'s minimums while keeping the same
+  # SONAMEs.
   cudaLibs = pkgs.lib.optionals useCuda (
     with cudaPackages;
     [
@@ -1031,27 +1022,27 @@ lib.optionalAttrs useCuda {
 // lib.optionalAttrs (prev ? av) {
   av =
     let
-      # Use platform-specific abi3 wheels from PyPI (av 17.0.1; cp311-abi3, so any Python >= 3.11)
+      # Use platform-specific abi3 wheels from PyPI (av 17.1.0; cp311-abi3, so any Python >= 3.11)
       wheelSrc =
         if pkgs.stdenv.hostPlatform.isLinux && pkgs.stdenv.hostPlatform.isx86_64 then
           pkgs.fetchurl {
-            url = "https://files.pythonhosted.org/packages/02/28/167b291356c2cc315a2d62a95b0ceace72b5b0bf547de30b89313110f032/av-17.0.1-cp311-abi3-manylinux_2_28_x86_64.whl";
-            hash = "sha256-xYxxv/2Tg5CMhWlaxh0xhMZorMsEpb0bJi4PuNCfYKU=";
+            url = "https://files.pythonhosted.org/packages/77/43/96b35170bf2e64e00a41748c6400ff73232dc0fc62ded283679fb07c7fe0/av-17.1.0-cp311-abi3-manylinux_2_28_x86_64.whl";
+            hash = "sha256-+aZdH0i4GDI/tBHoA1j4nXfew0CwHSfGst+7nL9Ld58=";
           }
         else if pkgs.stdenv.hostPlatform.isLinux && pkgs.stdenv.hostPlatform.isAarch64 then
           pkgs.fetchurl {
-            url = "https://files.pythonhosted.org/packages/a8/8b/8de3fd21c4b0b74d44337421abeab0e71462337fb6a28fff888e0c356cbd/av-17.0.1-cp311-abi3-manylinux_2_28_aarch64.whl";
-            hash = "sha256-5u7oSvpI0OkyEEfNPk+s1EtAFJP2vcdT4uHR58nm0T4=";
+            url = "https://files.pythonhosted.org/packages/ad/13/64f6c466471cea225b8b2f4cdc51a571f8a286984b55a08d169b932fda5d/av-17.1.0-cp311-abi3-manylinux_2_28_aarch64.whl";
+            hash = "sha256-aiBljsfZanDhSxGW7/ALfN2IMaw7mYaOFri6iyQJCEc=";
           }
         else if pkgs.stdenv.hostPlatform.isDarwin && pkgs.stdenv.hostPlatform.isx86_64 then
           pkgs.fetchurl {
-            url = "https://files.pythonhosted.org/packages/4c/82/e7007dcef7bd2d2c377e2e85977701384f42d19fc808c2ccb3a99eaf58f2/av-17.0.1-cp311-abi3-macosx_11_0_x86_64.whl";
-            hash = "sha256-mH9PRs6uTabGFNy9K4FJvp2/aAw7t6aEHFivnP9NkjA=";
+            url = "https://files.pythonhosted.org/packages/ec/87/8036b5c781bc3639ea04ef42d4e26da253bd4bd4311d8705b6a1c8824047/av-17.1.0-cp311-abi3-macosx_11_0_x86_64.whl";
+            hash = "sha256-rXtKoBEJMyS3EYJF9QrG2yRM/pkA1AclCKUkWisNP0E=";
           }
         else if pkgs.stdenv.hostPlatform.isDarwin && pkgs.stdenv.hostPlatform.isAarch64 then
           pkgs.fetchurl {
-            url = "https://files.pythonhosted.org/packages/6b/aa/858b09a08ea6f83f91be44b5a5adad13ae8d9ac8b80fda27e73c24bfb160/av-17.0.1-cp311-abi3-macosx_14_0_arm64.whl";
-            hash = "sha256-2X9U5VsYp0kS9HnBl4qt0TQdONiS3ulbtcLy3M+nLzI=";
+            url = "https://files.pythonhosted.org/packages/6d/af/dfdf6fc7b17814b50d0aa9e7a7e37b87be91be3890f44b0d525433cd1fd1/av-17.1.0-cp311-abi3-macosx_14_0_arm64.whl";
+            hash = "sha256-Q+u+l38Zp/LSvRpOEZZ1oLFeBYUs9zCYRrarkiun/+k=";
           }
         else
           # Fallback to source build for unsupported platforms
@@ -1060,7 +1051,7 @@ lib.optionalAttrs useCuda {
     if wheelSrc != null then
       final.buildPythonPackage {
         pname = "av";
-        version = "17.0.1";
+        version = "17.1.0";
         format = "wheel";
         src = wheelSrc;
         # Wheel contains bundled FFmpeg libraries

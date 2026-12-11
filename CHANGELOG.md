@@ -93,6 +93,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   ([#91](https://github.com/utensils/comfyui-nix/issues/91))
 
 ### Changed
+- Updated ComfyUI to upstream `v0.48.0` (from `v0.44.0`). Updated its pinned
+  dependencies: frontend `1.57.6` -> `1.61.13`, workflow templates `0.11.101`
+  -> `0.11.130` (core `0.3.392` -> `0.3.420`, JSON `0.1.127` -> `0.1.155`,
+  media assets 02 `0.1.27` -> `0.1.36`, and the new media assets 03 `0.1.12`),
+  embedded docs `0.5.16` -> `0.5.19`, ComfyUI-Manager `4.2.2` -> `4.6` (adding
+  its `nh3` and `packaging` runtime deps), comfy-kitchen `0.2.40` -> `0.2.43`
+  (patching its new `vsa2_attn` eager op for macOS PyTorch 2.5.1), comfy-aimdo
+  `0.6.0` -> `0.6.2`, and PyAV `17.0.1` -> `17.1.0` (`av>=17.1.0`).
+- Regenerated template input files from the current upstream manifest (902
+  files, up from 816).
 - Linux now runs on Python 3.13 (from 3.12),
   the version upstream ComfyUI recommends and ships in its portable builds.
   macOS stays on 3.12 because the pinned PyTorch 2.5.1 has no Python 3.13 wheel for macOS.
