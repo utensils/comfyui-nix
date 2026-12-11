@@ -88,6 +88,15 @@ let
   # Template input files (images, audio, etc. for workflow templates)
   templateInputs = import ./template-inputs.nix { inherit pkgs; };
 
+  # Build-time manifest of template input filenames and content hashes so the
+  # launcher can detect additions, updates, and removals without subshells.
+  templateInputsManifest = pkgs.writeText "comfyui-template-inputs-manifest" (
+    lib.concatStringsSep "\n" (
+      lib.mapAttrsToList (name: spec: "${name}=${spec.hash}") templateInputs.files
+    )
+    + "\n"
+  );
+
   # Bundled fonts for custom nodes that require font files
   # This provides a pure Nix solution for nodes like ComfyUI_Comfyroll_CustomNodes
   # that expect fonts at hardcoded paths like /usr/share/fonts/truetype
@@ -480,19 +489,88 @@ let
             # Expose base dir for custom nodes that need a writable location (Nix store is read-only)
             export COMFYUI_BASE_DIR="$BASE_DIR"
 
-            # Link template input files for workflow templates
-            # These are pre-fetched at Nix build time for pure, reproducible builds
-            if [[ -d "${templateInputs}/input" ]]; then
-              for input_file in "${templateInputs}"/input/*; do
-                if [[ -e "$input_file" ]]; then
-                  filename=$(basename "$input_file")
-                  target="$BASE_DIR/input/$filename"
-                  # Only create symlink if file doesn't exist (don't overwrite user files)
-                  if [[ ! -e "$target" ]]; then
-                    ln -sf "$input_file" "$target"
+            # Copy template input files for workflow templates as real files
+            # (using reflinks where the filesystem supports them).
+            # ComfyUI's is_within_directory check resolves symlinks with realpath
+            # and rejects symlinks pointing into /nix/store (GHSA-779p-m5rp-r4h4).
+            # See: https://github.com/utensils/comfyui-nix/issues/110
+            TEMPLATE_STATE="$BASE_DIR/input/.comfy-template-inputs"
+
+            if [[ "''${COMFY_SKIP_TEMPLATE_INPUTS:-0}" == "1" ]]; then
+              # Opt-out: remove files placed by an earlier managed start (from
+              # the state file) and any legacy /nix/store symlinks matching
+              # bundled template names. User files in input/ are left untouched.
+              if [[ -f "$TEMPLATE_STATE" ]]; then
+                while IFS='=' read -r old_name _old_hash; do
+                  [[ -z "$old_name" ]] && continue
+                  old_path="$BASE_DIR/input/$old_name"
+                  if [[ -e "$old_path" || -L "$old_path" ]]; then
+                    rm -f "$old_path"
+                  fi
+                done < "$TEMPLATE_STATE"
+                rm -f "$TEMPLATE_STATE"
+              fi
+              while IFS='=' read -r filename _file_hash; do
+                [[ -z "$filename" ]] && continue
+                target="$BASE_DIR/input/$filename"
+                if [[ -L "$target" ]]; then
+                  link_dest=$(readlink "$target" || true)
+                  if [[ "$link_dest" == /nix/store/* ]]; then
+                    rm -f "$target"
                   fi
                 fi
+              done < "${templateInputsManifest}"
+              echo "COMFY_SKIP_TEMPLATE_INPUTS=1: not managing template input files"
+            elif [[ -d "${templateInputs}/input" ]]; then
+              declare -A prev_templates=()
+              if [[ -f "$TEMPLATE_STATE" ]]; then
+                while IFS='=' read -r old_name old_hash; do
+                  [[ -z "$old_name" ]] && continue
+                  prev_templates["$old_name"]="$old_hash"
+                done < "$TEMPLATE_STATE"
+              fi
+
+              declare -A current_templates=()
+              new_state_lines=()
+              while IFS='=' read -r filename file_hash; do
+                [[ -z "$filename" ]] && continue
+                input_file="${templateInputs}/input/$filename"
+                [[ -e "$input_file" ]] || continue
+                current_templates["$filename"]=1
+                target="$BASE_DIR/input/$filename"
+
+                if [[ -L "$target" ]]; then
+                  link_dest=$(readlink "$target" || true)
+                  if [[ "$link_dest" == /nix/store/* ]]; then
+                    # Replace legacy /nix/store symlink with a real file
+                    rm -f "$target"
+                    cp -L --reflink=auto --no-preserve=mode "$input_file" "$target"
+                    new_state_lines+=("$filename=$file_hash")
+                  fi
+                elif [[ ! -e "$target" ]]; then
+                  cp -L --reflink=auto --no-preserve=mode "$input_file" "$target"
+                  new_state_lines+=("$filename=$file_hash")
+                elif [[ -n "''${prev_templates[$filename]:-}" ]]; then
+                  # Managed by us on an earlier start: refresh only if hash changed
+                  if [[ "''${prev_templates[$filename]}" != "$file_hash" ]]; then
+                    cp -L --reflink=auto --no-preserve=mode -f "$input_file" "$target"
+                  fi
+                  new_state_lines+=("$filename=$file_hash")
+                fi
+              done < "${templateInputsManifest}"
+
+              # Remove files dropped by a template update (only those we placed)
+              for old_name in "''${!prev_templates[@]}"; do
+                if [[ -z "''${current_templates[$old_name]:-}" ]]; then
+                  rm -f "$BASE_DIR/input/$old_name"
+                fi
               done
+
+              if [[ ''${#new_state_lines[@]} -gt 0 ]]; then
+                printf '%s\n' "''${new_state_lines[@]}" > "$TEMPLATE_STATE"
+              else
+                rm -f "$TEMPLATE_STATE"
+              fi
             fi
 
             # Create fonts directory with bundled fonts for custom nodes

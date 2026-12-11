@@ -105,7 +105,7 @@ Each module branches on this value to select platform-specific PyTorch wheels, r
 The launcher does significant work beyond just starting ComfyUI:
 
 - Creates data directory structure and subdirectories on first run
-- Symlinks bundled custom nodes and template input files into the data directory
+- Symlinks bundled custom nodes and copies template input files (via `cp --reflink=auto`, tracked in `input/.comfy-template-inputs`) into the data directory
 - Sets up a PEP 405 venv at `<data-dir>/.venv` for ComfyUI-Manager package installs
 - Writes `sitecustomize.py` to control Nix vs venv package precedence
 - Patches custom nodes that have hardcoded paths (fonts, read-only store workarounds)
@@ -123,6 +123,7 @@ The launcher does significant work beyond just starting ComfyUI:
 - `COMFY_VENV_PRECEDENCE` — set to `prefer-venv` to let venv packages override Nix packages (default: Nix takes precedence)
 - `LD_LIBRARY_PATH` (Linux) / `DYLD_LIBRARY_PATH` (macOS) — set automatically for system libraries
 - `SYCL_CACHE_PERSISTENT`, `SYCL_CACHE_DIR` — set on XPU builds to cache JIT kernels under `<data-dir>/.cache/libsycl_cache`
+- `COMFY_SKIP_TEMPLATE_INPUTS` — opt-in env var (`=1`) to skip placing bundled template input files into `input/` (also controlled via `services.comfyui.bundledTemplateInputs = false`)
 - `COMFY_ENABLE_XPU_FP64_EMULATION` — opt-in env var (user-provided); when `=1`, launcher sets `OverrideDefaultFP64Settings=1` + `IGC_EnableDPEmulation=1` for iGPUs without native FP64
 
 **Model Downloader** (`src/custom_nodes/model_downloader/`):

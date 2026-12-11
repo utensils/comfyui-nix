@@ -8,6 +8,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- `services.comfyui.bundledTemplateInputs` (and `COMFY_SKIP_TEMPLATE_INPUTS=1`)
+  to opt out of placing bundled workflow template input files in `input/` (for
+  example on non-CoW filesystems). Disabling it removes files previously placed
+  by the launcher and any legacy `/nix/store` template symlinks while leaving
+  user files untouched.
+  ([#110](https://github.com/utensils/comfyui-nix/issues/110))
 - `services.comfyui.bundledCustomNodes` (and the `COMFY_SKIP_BUNDLED_NODES=1`
   environment variable it sets) to leave `custom_nodes/` under your own
   management. With the bundled set enabled the launcher deletes any real
@@ -17,6 +23,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   ([#92](https://github.com/utensils/comfyui-nix/issues/92))
 
 ### Fixed
+- Workflow template input files in `input/` are now copied as real files using
+  `cp -L --reflink=auto --no-preserve=mode` (replacing legacy `/nix/store`
+  symlinks and tracking managed files in `input/.comfy-template-inputs`), so
+  ComfyUI's `is_within_directory` validation (`GHSA-779p-m5rp-r4h4`) no longer
+  rejects them with `Invalid image file`.
+  ([#110](https://github.com/utensils/comfyui-nix/issues/110))
 - Intel XPU (and MPS) builds no longer fall back to CPU in
   `comfy/model_management.py`: `nix/patches/comfyui-cpu-fallback.patch` now
   checks `xpu_available` and `torch.backends.mps.is_available()` before
