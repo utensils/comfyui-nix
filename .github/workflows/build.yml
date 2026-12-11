@@ -2,21 +2,12 @@ name: CI
 
 on:
   push:
-    branches:
-      - main
-    tags:
-      - 'v*'
-    paths-ignore:
-      - '**.md'
-      - 'LICENSE'
-      - '.gitignore'
+    branches: [main]
+    tags: ['v*']
+    paths-ignore: ['**.md', 'LICENSE', '.gitignore']
   pull_request:
-    branches:
-      - main
-    paths-ignore:
-      - '**.md'
-      - 'LICENSE'
-      - '.gitignore'
+    branches: [main]
+    paths-ignore: ['**.md', 'LICENSE', '.gitignore']
   workflow_dispatch:
 
 concurrency:
@@ -28,581 +19,175 @@ env:
   IMAGE_NAME: ${{ github.repository }}
 
 jobs:
-  # Fast lint + test job — runs on every PR and push
   lint:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-
-      - uses: cachix/install-nix-action@v31
-        with:
-          extra_nix_config: |
-            experimental-features = nix-command flakes
-            accept-flake-config = true
-
-      - uses: cachix/cachix-action@v14
-        with:
-          name: comfyui
-          pushFilter: "-"
-
-      - uses: cachix/cachix-action@v14
-        with:
-          name: nix-community
-          pushFilter: "-"
-
-      - name: Run lint checks
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/setup-nix
+      - name: Run fast checks
         run: |
-          nix build .#checks.x86_64-linux.ruff-check --print-build-logs
-          nix build .#checks.x86_64-linux.pyright-check --print-build-logs
-          nix build .#checks.x86_64-linux.nixfmt --print-build-logs
-          nix build .#checks.x86_64-linux.shellcheck --print-build-logs
-          nix build .#checks.x86_64-linux.pytest --print-build-logs
+          nix build --no-link --print-build-logs \
+            .#checks.x86_64-linux.ruff-check \
+            .#checks.x86_64-linux.pyright-check \
+            .#checks.x86_64-linux.nixfmt \
+            .#checks.x86_64-linux.shellcheck \
+            .#checks.x86_64-linux.pytest \
+            .#checks.x86_64-linux.wheel-pins \
+            .#checks.x86_64-linux.nixos-module-namespace \
+            .#checks.x86_64-linux.nixos-module-read-only-pkgs
 
-  # Exercise package metadata against the runtime dependency hook. The flake's
-  # own nixpkgs now has the hook enabled by default, so these build against the
-  # locked input directly; the pinned-revision override this used to need is gone.
-  python-runtime-deps:
+  backend:
+    needs: lint
     runs-on: ubuntu-latest
-    env:
-      CACHIX_AUTH_TOKEN: ${{ secrets.CACHIX_AUTH_TOKEN }}
-    # One backend per job: a single runner cannot hold three GPU torch closures.
-    strategy:
-      fail-fast: false
-      matrix:
-        check:
-          - python-runtime-deps
-          - cuda-torch-runtime-deps
-          - rocm-torch-runtime-deps
-          - xpu-torch-runtime-deps
-    name: python-runtime-deps (${{ matrix.check }})
-    steps:
-      - uses: actions/checkout@v4
-
-      - name: Free disk space
-        run: |
-          sudo rm -rf /opt/hostedtoolcache
-          sudo rm -rf /usr/local/lib/android
-          sudo rm -rf /usr/share/dotnet
-          sudo rm -rf /usr/share/swift
-          sudo rm -rf /var/lib/apt/lists/*
-          sudo apt-get clean
-          docker system prune -af || true
-
-      - uses: cachix/install-nix-action@v31
-        with:
-          extra_nix_config: |
-            experimental-features = nix-command flakes
-            accept-flake-config = true
-
-      # Push realized store paths so subsequent runs (and this job across
-      # nixpkgs pin bumps) substitute instead of recompiling the whole
-      # unfree CUDA/ROCm/XPU stack from scratch. Fork PRs get no secret, so
-      # cachix-action falls back to read-only on an empty authToken.
-      - uses: cachix/cachix-action@v14
-        with:
-          name: comfyui
-          authToken: ${{ env.CACHIX_AUTH_TOKEN }}
-
-      - uses: cachix/cachix-action@v14
-        with:
-          name: nix-community
-          pushFilter: "-"
-
-      - name: Check Python runtime dependencies
-        run: |
-          nix build ".#checks.x86_64-linux.${{ matrix.check }}" \
-            --no-link \
-            --print-build-logs --max-jobs 1 --cores 2
-
-  # Realize the extended runtime for every backend so PRs cannot replace the
-  # backend-specific Torch/NumPy stack or ship dependencies that fail to import.
-  extra-python-packages:
-    runs-on: ubuntu-latest
-    env:
-      CACHIX_AUTH_TOKEN: ${{ secrets.CACHIX_AUTH_TOKEN }}
-    strategy:
-      fail-fast: false
-      matrix:
-        check:
-          - extra-python-packages
-          - extra-python-packages-cuda
-          - extra-python-packages-rocm
-          - extra-python-packages-xpu
-    steps:
-      - uses: actions/checkout@v4
-
-      - name: Free disk space
-        run: |
-          sudo rm -rf /opt/hostedtoolcache
-          sudo rm -rf /usr/local/lib/android
-          sudo rm -rf /usr/share/dotnet
-          sudo rm -rf /usr/share/swift
-          sudo rm -rf /var/lib/apt/lists/*
-          sudo apt-get clean
-          docker system prune -af || true
-
-      - uses: cachix/install-nix-action@v31
-        with:
-          extra_nix_config: |
-            experimental-features = nix-command flakes
-            accept-flake-config = true
-
-      # Push the backend Torch closures so the `check` job below substitutes them
-      # instead of recompiling. Fork PRs get no secret, so cachix-action falls
-      # back to read-only on an empty authToken.
-      - uses: cachix/cachix-action@v14
-        with:
-          name: comfyui
-          authToken: ${{ env.CACHIX_AUTH_TOKEN }}
-
-      - uses: cachix/cachix-action@v14
-        with:
-          name: nix-community
-          pushFilter: "-"
-
-      - name: Build ${{ matrix.check }}
-        run: |
-          nix build .#checks.x86_64-linux.${{ matrix.check }} \
-            --print-build-logs --max-jobs 1 --cores 2
-
-  # Full nix flake check (includes package build) — only on main/tags
-  #
-  # Depends on extra-python-packages so the backend Torch closures are already in
-  # Cachix by the time this runs. Without that dependency both jobs start together
-  # and each compiles the same CUDA closure from source — xformers' CUTLASS kernels
-  # alone are multi-hour on a 4-core hosted runner — so the work is done twice and
-  # this job cannot benefit from the pushes happening beside it. Serializing costs
-  # nothing overall: the 6h ceiling is per job, not per workflow.
-  check:
-    if: github.event_name != 'pull_request'
-    needs: extra-python-packages
-    runs-on: ubuntu-latest
-    # Fail with a clear signal instead of an opaque runner shutdown if the
-    # substitution assumption ever stops holding.
-    timeout-minutes: 350
-    steps:
-      - uses: actions/checkout@v4
-
-      - name: Free disk space
-        run: |
-          df -h
-          sudo rm -rf /opt/hostedtoolcache
-          sudo rm -rf /usr/local/lib/android
-          sudo rm -rf /usr/share/dotnet
-          sudo rm -rf /usr/share/swift
-          sudo rm -rf /var/lib/apt/lists/*
-          sudo apt-get clean
-          docker system prune -af || true
-          df -h
-
-      - uses: cachix/install-nix-action@v31
-        with:
-          extra_nix_config: |
-            experimental-features = nix-command flakes
-            accept-flake-config = true
-
-      - uses: cachix/cachix-action@v14
-        with:
-          name: comfyui
-          pushFilter: "-"
-
-      - uses: cachix/cachix-action@v14
-        with:
-          name: nix-community
-          pushFilter: "-"
-
-      - run: nix flake check --print-build-logs
-
-  # Build Docker images and push store paths to Cachix — only on main/tags
-  build:
-    needs: check
-    if: github.event_name != 'pull_request'
-    runs-on: ${{ matrix.runner }}
     permissions:
       contents: read
       packages: write
-      id-token: write
-    env:
-      CACHIX_AUTH_TOKEN: ${{ secrets.CACHIX_AUTH_TOKEN }}
-
     strategy:
       fail-fast: false
       matrix:
         include:
           - variant: cpu
-            arch: x86_64-linux
-            nix_target: dockerImage
-            package_target: default
-            platform: linux/amd64
-            tag_suffix: ''
-            runner: ubuntu-latest
-          - variant: cpu
-            arch: aarch64-linux
-            nix_target: dockerImage
-            package_target: default
-            platform: linux/arm64
-            tag_suffix: ''
-            runner: ubuntu-24.04-arm
+            docker: dockerImage
+            tag_suffix: ""
+            checks: >-
+              python-runtime-deps
+              extra-python-packages
+              extra-python-packages-runtime
+              comfy-extras-imports
+              package
           - variant: cuda
-            arch: x86_64-linux
-            nix_target: dockerImageCuda
-            package_target: cuda
-            platform: linux/amd64
-            tag_suffix: '-cuda'
-            runner: ubuntu-latest
+            docker: dockerImageCuda
+            tag_suffix: "-cuda"
+            checks: "cuda-torch-runtime-deps extra-python-packages-cuda"
           - variant: rocm
-            arch: x86_64-linux
-            nix_target: dockerImageRocm
-            package_target: rocm
-            platform: linux/amd64
-            tag_suffix: '-rocm'
-            runner: ubuntu-latest
+            docker: dockerImageRocm
+            tag_suffix: "-rocm"
+            checks: "rocm-torch-runtime-deps extra-python-packages-rocm"
           - variant: xpu
-            arch: x86_64-linux
-            nix_target: dockerImageXpu
-            package_target: xpu
-            platform: linux/amd64
-            tag_suffix: '-xpu'
-            runner: ubuntu-latest
-
+            docker: dockerImageXpu
+            tag_suffix: "-xpu"
+            checks: "xpu-torch-runtime-deps extra-python-packages-xpu package-xpu"
+    name: backend (${{ matrix.variant }})
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/setup-nix
         with:
-          fetch-depth: 0
+          clean-disk: "true"
+          cachix-token: ${{ secrets.CACHIX_AUTH_TOKEN }}
 
-      - name: Set up QEMU
-        if: matrix.arch != 'aarch64-linux'
-        uses: docker/setup-qemu-action@v3
-        with:
-          platforms: arm64
-
-      - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@v3
-
-      - name: Install Nix
-        uses: cachix/install-nix-action@v31
-        with:
-          extra_nix_config: |
-            experimental-features = nix-command flakes
-            accept-flake-config = true
-
-      # Configure Cachix - pull from cache, push after build if we have auth
-      - name: Configure Cachix (comfyui)
-        uses: cachix/cachix-action@v14
-        with:
-          name: comfyui
-          authToken: ${{ env.CACHIX_AUTH_TOKEN }}
-
-      # Pull from nix-community cache (has CUDA packages)
-      - name: Configure Cachix (nix-community)
-        uses: cachix/cachix-action@v14
-        with:
-          name: nix-community
-          pushFilter: "-"
-
-      - name: Free disk space
+      - name: Run ${{ matrix.variant }} checks
         run: |
-          df -h
-          sudo rm -rf /opt/hostedtoolcache
-          sudo rm -rf /usr/local/lib/android
-          sudo rm -rf /usr/share/dotnet
-          sudo rm -rf /usr/share/swift
-          sudo rm -rf /var/lib/apt/lists/*
-          sudo apt-get clean
-          docker system prune -af || true
-          # Extra cleanup for CUDA/ROCm builds (needs maximum disk space)
-          if [[ "${{ matrix.variant }}" =~ ^cuda$|^rocm$|^xpu$ ]]; then
-            sudo rm -rf /usr/local/share/powershell
-            sudo rm -rf /usr/local/share/chromium
-            sudo rm -rf /usr/local/share/vcpkg
-            sudo rm -rf /usr/local/julia*
-            sudo rm -rf /usr/local/.ghcup
-            sudo rm -rf /usr/share/miniconda
-            sudo rm -rf /usr/share/az*
-            sudo rm -rf /usr/share/gradle*
-            sudo rm -rf /usr/share/sbt
-            sudo rm -rf /opt/ghc
-            sudo rm -rf /opt/az
-            sudo rm -rf /opt/microsoft
-            sudo rm -rf /opt/google
-            sudo rm -rf /opt/pipx
-            sudo rm -rf /imagegeneration
-            sudo rm -rf /home/runner/.rustup
-            sudo rm -rf /home/runner/.cargo
-            sudo rm -rf /home/runner/.dotnet
-          fi
-          df -h
+          targets=()
+          for c in ${{ matrix.checks }}; do
+            targets+=(".#checks.x86_64-linux.${c}")
+          done
+          nix build --no-link --print-build-logs --max-jobs 1 --cores 2 "${targets[@]}"
 
-      - name: Log in to Container Registry
-        uses: docker/login-action@v3
-        with:
-          registry: ${{ env.REGISTRY }}
-          username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
-
-      - name: Extract metadata
-        id: meta
-        run: |
-          VERSION=$(grep -m1 'version = ' nix/versions.nix | sed 's/.*"\(.*\)".*/\1/')
-          echo "version=$VERSION" >> $GITHUB_OUTPUT
-
-          if [[ "${{ matrix.arch }}" == "aarch64-linux" ]]; then
-            ARCH_SUFFIX="-arm64"
-          else
-            ARCH_SUFFIX="-amd64"
-          fi
-          echo "arch_suffix=$ARCH_SUFFIX" >> $GITHUB_OUTPUT
-
-          if [[ "${{ github.ref }}" == "refs/heads/main" ]]; then
-            TAG="${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:latest${{ matrix.tag_suffix }}${ARCH_SUFFIX}"
-          elif [[ "${{ github.ref }}" == refs/tags/v* ]]; then
-            TAG_VERSION=${GITHUB_REF#refs/tags/v}
-            TAG="${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:${TAG_VERSION}${{ matrix.tag_suffix }}${ARCH_SUFFIX}"
-          else
-            TAG="${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:pr-${{ github.event.pull_request.number }}${{ matrix.tag_suffix }}${ARCH_SUFFIX}"
-          fi
-          echo "tag=$TAG" >> $GITHUB_OUTPUT
-
-      - name: Build Docker image with Nix
-        run: |
-          echo "Building ${{ matrix.variant }} variant for ${{ matrix.arch }}..."
-          # For GPU variants and aarch64-linux builds, limit parallelism to reduce
-          # memory pressure (ubuntu-24.04-arm OOM-killed uncapped concurrent builds
-          # with exit code 137).
-          if [[ "${{ matrix.variant }}" =~ ^cuda$|^rocm$|^xpu$ || "${{ matrix.arch }}" == "aarch64-linux" ]]; then
-            nix build .#packages.${{ matrix.arch }}.${{ matrix.nix_target }} --print-build-logs --max-jobs 1 --cores 2
-          else
-            nix build .#packages.${{ matrix.arch }}.${{ matrix.nix_target }} --print-build-logs
-          fi
-
-          echo "Docker image built: $(readlink result)"
-          ls -lh result
-
-      - name: Tag and push Docker image
+      - name: Stream Docker image to GHCR
+        if: github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')
         env:
           CONTAINERS_REGISTRIES_CONF: /dev/null
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          # Use skopeo to push directly from the nix-built docker-archive
-          # This avoids loading into Docker's local storage, saving disk space
-          # (critical for large CUDA images ~8GB+)
-          echo "Pushing image using skopeo: ${{ steps.meta.outputs.tag }}"
-
-          # Retry logic for large image pushes (GHCR can timeout on large layers)
-          MAX_RETRIES=5
-          RETRY_DELAY=30
-          for i in $(seq 1 $MAX_RETRIES); do
-            echo "Push attempt $i of $MAX_RETRIES..."
-            if nix run nixpkgs#skopeo -- copy \
-                --dest-creds="${{ github.actor }}:${{ secrets.GITHUB_TOKEN }}" \
-                "docker-archive:$(readlink result)" \
-                "docker://${{ steps.meta.outputs.tag }}"; then
-              echo "Push succeeded on attempt $i"
-              break
+          set -euo pipefail
+          STREAMER=$(nix build --no-link --print-out-paths --max-jobs 1 --cores 2 ".#packages.x86_64-linux.${{ matrix.docker }}")
+          if [[ "${GITHUB_REF}" == refs/tags/v* ]]; then
+            PREFIX="${GITHUB_REF#refs/tags/v}"
+          else
+            PREFIX="latest"
+          fi
+          TAG="${REGISTRY}/${IMAGE_NAME}:${PREFIX}${{ matrix.tag_suffix }}-amd64"
+          for i in 1 2 3; do
+            echo "Push attempt ${i}/3 -> ${TAG}"
+            if "$STREAMER" | nix run --inputs-from . nixpkgs#skopeo -- --insecure-policy copy \
+                --image-parallel-copies 4 \
+                --dest-creds="${GITHUB_ACTOR}:${GITHUB_TOKEN}" \
+                docker-archive:/dev/stdin "docker://${TAG}"; then
+              exit 0
             fi
-            if [[ $i -eq $MAX_RETRIES ]]; then
-              echo "Push failed after $MAX_RETRIES attempts"
-              exit 1
-            fi
-            echo "Push failed, retrying in ${RETRY_DELAY}s..."
-            sleep $RETRY_DELAY
-            RETRY_DELAY=$((RETRY_DELAY * 2))
+            [[ $i -eq 3 ]] && exit 1
+            sleep $((i * 20))
           done
 
-      # Push Nix store paths to Cachix after successful Docker build
-      # We push the actual package (not Docker image tar.gz) to cache build deps
-      - name: Push to Cachix
-        if: env.CACHIX_AUTH_TOKEN != ''
-        run: |
-          # Build the actual package (not Docker image) for caching
-          nix build .#packages.${{ matrix.arch }}.${{ matrix.package_target }} -o result-pkg --print-build-logs
+  build-arm64:
+    needs: lint
+    if: github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-24.04-arm
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/setup-nix
+        with:
+          clean-disk: "true"
+          cachix-token: ${{ secrets.CACHIX_AUTH_TOKEN }}
 
-          # For CUDA/ROCm builds, include build-time dependencies (magma, triton, etc.)
-          if [[ "${{ matrix.variant }}" =~ ^cuda$|^rocm$|^xpu$ ]]; then
-            ./scripts/push-to-cachix.sh --build-deps ./result-pkg
+      - name: Stream arm64 Docker image to GHCR
+        env:
+          CONTAINERS_REGISTRIES_CONF: /dev/null
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          STREAMER=$(nix build --no-link --print-out-paths --max-jobs 1 --cores 2 .#packages.aarch64-linux.dockerImage)
+          if [[ "${GITHUB_REF}" == refs/tags/v* ]]; then
+            PREFIX="${GITHUB_REF#refs/tags/v}"
           else
-            ./scripts/push-to-cachix.sh ./result-pkg
+            PREFIX="latest"
           fi
-
-      - name: Generate build summary
-        run: |
-          echo "## Docker Image Built (${{ matrix.variant }} - ${{ matrix.arch }})" >> $GITHUB_STEP_SUMMARY
-          echo "" >> $GITHUB_STEP_SUMMARY
-          echo "**Version:** ${{ steps.meta.outputs.version }}" >> $GITHUB_STEP_SUMMARY
-          echo "**Variant:** ${{ matrix.variant }}" >> $GITHUB_STEP_SUMMARY
-          echo "**Architecture:** ${{ matrix.arch }}" >> $GITHUB_STEP_SUMMARY
-          echo "**Platform:** ${{ matrix.platform }}" >> $GITHUB_STEP_SUMMARY
+          TAG="${REGISTRY}/${IMAGE_NAME}:${PREFIX}-arm64"
+          for i in 1 2 3; do
+            echo "Push attempt ${i}/3 -> ${TAG}"
+            if "$STREAMER" | nix run --inputs-from . nixpkgs#skopeo -- --insecure-policy copy \
+                --image-parallel-copies 4 \
+                --dest-creds="${GITHUB_ACTOR}:${GITHUB_TOKEN}" \
+                docker-archive:/dev/stdin "docker://${TAG}"; then
+              exit 0
+            fi
+            [[ $i -eq 3 ]] && exit 1
+            sleep $((i * 20))
+          done
 
   create-manifests:
-    needs: build
+    needs: [lint, backend, build-arm64]
+    if: github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     permissions:
       packages: write
-
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
-
-      - name: Log in to Container Registry
-        uses: docker/login-action@v3
+      - uses: actions/checkout@v7
+      - uses: docker/login-action@v4
         with:
           registry: ${{ env.REGISTRY }}
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Extract metadata
-        id: meta
+      - name: Publish image manifests
         run: |
+          set -euo pipefail
           VERSION=$(grep -m1 'version = ' nix/versions.nix | sed 's/.*"\(.*\)".*/\1/')
-          echo "version=$VERSION" >> $GITHUB_OUTPUT
-
-      - name: Create and push multi-arch manifest (CPU)
-        run: |
-          if [[ "${{ github.ref }}" == "refs/heads/main" ]]; then
-            MANIFEST_TAG="${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:latest"
-            VERSION_TAG="${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:${{ steps.meta.outputs.version }}"
-            AMD64_TAG="${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:latest-amd64"
-            ARM64_TAG="${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:latest-arm64"
-          elif [[ "${{ github.ref }}" == refs/tags/v* ]]; then
-            TAG_VERSION=${GITHUB_REF#refs/tags/v}
-            MANIFEST_TAG="${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:${TAG_VERSION}"
-            VERSION_TAG="${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:latest"
-            AMD64_TAG="${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:${TAG_VERSION}-amd64"
-            ARM64_TAG="${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:${TAG_VERSION}-arm64"
+          IMAGE="${REGISTRY}/${IMAGE_NAME}"
+          if [[ "${GITHUB_REF}" == refs/tags/v* ]]; then
+            SRC_PREFIX="${GITHUB_REF#refs/tags/v}"
+            VERSION="${SRC_PREFIX}"
+          else
+            SRC_PREFIX="latest"
           fi
 
-          echo "Verifying architecture-specific images exist..."
-          for arch_tag in "$AMD64_TAG" "$ARM64_TAG"; do
-            if ! docker manifest inspect "$arch_tag" &>/dev/null; then
-              echo "ERROR: Required image not found: $arch_tag"
-              exit 1
-            fi
-            echo "Found: $arch_tag"
+          docker buildx imagetools create \
+            -t "${IMAGE}:latest" -t "${IMAGE}:${VERSION}" \
+            "${IMAGE}:${SRC_PREFIX}-amd64" "${IMAGE}:${SRC_PREFIX}-arm64"
+
+          for v in cuda rocm xpu; do
+            docker buildx imagetools create \
+              -t "${IMAGE}:latest-${v}" -t "${IMAGE}:${VERSION}-${v}" \
+              "${IMAGE}:${SRC_PREFIX}-${v}-amd64"
           done
 
-          echo "Creating multi-arch manifest: $MANIFEST_TAG"
-          docker manifest create "$MANIFEST_TAG" "$AMD64_TAG" "$ARM64_TAG"
-          docker manifest annotate "$MANIFEST_TAG" "$AMD64_TAG" --arch amd64
-          docker manifest annotate "$MANIFEST_TAG" "$ARM64_TAG" --arch arm64
-          docker manifest push "$MANIFEST_TAG"
-
-          if [[ "${{ github.ref }}" == "refs/heads/main" ]]; then
-            echo "Creating multi-arch manifest: $VERSION_TAG"
-            docker manifest create "$VERSION_TAG" "$AMD64_TAG" "$ARM64_TAG"
-            docker manifest annotate "$VERSION_TAG" "$AMD64_TAG" --arch amd64
-            docker manifest annotate "$VERSION_TAG" "$ARM64_TAG" --arch arm64
-            docker manifest push "$VERSION_TAG"
-          fi
-
-      - name: Create and push CUDA manifest (x86_64 only)
-        run: |
-          if [[ "${{ github.ref }}" == "refs/heads/main" ]]; then
-            CUDA_TAG="${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:latest-cuda"
-            VERSION_CUDA_TAG="${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:${{ steps.meta.outputs.version }}-cuda"
-            CUDA_AMD64_TAG="${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:latest-cuda-amd64"
-          elif [[ "${{ github.ref }}" == refs/tags/v* ]]; then
-            TAG_VERSION=${GITHUB_REF#refs/tags/v}
-            CUDA_TAG="${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:${TAG_VERSION}-cuda"
-            VERSION_CUDA_TAG="${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:latest-cuda"
-            CUDA_AMD64_TAG="${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:${TAG_VERSION}-cuda-amd64"
-          fi
-
-          echo "Verifying CUDA image exists..."
-          if ! docker manifest inspect "$CUDA_AMD64_TAG" &>/dev/null; then
-            echo "ERROR: Required CUDA image not found: $CUDA_AMD64_TAG"
-            exit 1
-          fi
-          echo "Found: $CUDA_AMD64_TAG"
-
-          # Use buildx imagetools to create tags without pulling the full image
-          echo "Creating CUDA tags via registry (no local pull required)..."
-          docker buildx imagetools create --tag "$CUDA_TAG" "$CUDA_AMD64_TAG"
-          docker buildx imagetools create --tag "$VERSION_CUDA_TAG" "$CUDA_AMD64_TAG"
-
-      - name: Create and push ROCm manifest (x86_64 only)
-        run: |
-          if [[ "${{ github.ref }}" == "refs/heads/main" ]]; then
-            ROCM_TAG="${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:latest-rocm"
-            VERSION_ROCM_TAG="${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:${{ steps.meta.outputs.version }}-rocm"
-            ROCM_AMD64_TAG="${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:latest-rocm-amd64"
-          elif [[ "${{ github.ref }}" == refs/tags/v* ]]; then
-            TAG_VERSION=${GITHUB_REF#refs/tags/v}
-            ROCM_TAG="${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:${TAG_VERSION}-rocm"
-            VERSION_ROCM_TAG="${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:latest-rocm"
-            ROCM_AMD64_TAG="${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:${TAG_VERSION}-rocm-amd64"
-          fi
-
-          echo "Verifying ROCm image exists..."
-          if ! docker manifest inspect "$ROCM_AMD64_TAG" &>/dev/null; then
-            echo "ERROR: Required ROCm image not found: $ROCM_AMD64_TAG"
-            exit 1
-          fi
-          echo "Found: $ROCM_AMD64_TAG"
-
-          # Use buildx imagetools to create tags without pulling the full image
-          echo "Creating ROCm tags via registry (no local pull required)..."
-          docker buildx imagetools create --tag "$ROCM_TAG" "$ROCM_AMD64_TAG"
-          docker buildx imagetools create --tag "$VERSION_ROCM_TAG" "$ROCM_AMD64_TAG"
-
-      - name: Create and push XPU manifest (x86_64 only)
-        run: |
-          if [[ "${{ github.ref }}" == "refs/heads/main" ]]; then
-            XPU_TAG="${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:latest-xpu"
-            VERSION_XPU_TAG="${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:${{ steps.meta.outputs.version }}-xpu"
-            XPU_AMD64_TAG="${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:latest-xpu-amd64"
-          elif [[ "${{ github.ref }}" == refs/tags/v* ]]; then
-            TAG_VERSION=${GITHUB_REF#refs/tags/v}
-            XPU_TAG="${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:${TAG_VERSION}-xpu"
-            VERSION_XPU_TAG="${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:latest-xpu"
-            XPU_AMD64_TAG="${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:${TAG_VERSION}-xpu-amd64"
-          fi
-
-          echo "Verifying XPU image exists..."
-          if ! docker manifest inspect "$XPU_AMD64_TAG" &>/dev/null; then
-            echo "ERROR: Required XPU image not found: $XPU_AMD64_TAG"
-            exit 1
-          fi
-          echo "Found: $XPU_AMD64_TAG"
-
-          # Use buildx imagetools to create tags without pulling the full image
-          echo "Creating XPU tags via registry (no local pull required)..."
-          docker buildx imagetools create --tag "$XPU_TAG" "$XPU_AMD64_TAG"
-          docker buildx imagetools create --tag "$VERSION_XPU_TAG" "$XPU_AMD64_TAG"
-
-      - name: Generate manifest summary
-        run: |
-          echo "## Multi-Architecture Docker Images Published" >> $GITHUB_STEP_SUMMARY
-          echo "" >> $GITHUB_STEP_SUMMARY
-          echo "**Version:** ${{ steps.meta.outputs.version }}" >> $GITHUB_STEP_SUMMARY
-          echo "" >> $GITHUB_STEP_SUMMARY
-          echo "### CPU (Multi-arch: amd64 + arm64)" >> $GITHUB_STEP_SUMMARY
-          echo '```bash' >> $GITHUB_STEP_SUMMARY
-          echo "docker pull ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:latest" >> $GITHUB_STEP_SUMMARY
-          echo '```' >> $GITHUB_STEP_SUMMARY
-          echo "" >> $GITHUB_STEP_SUMMARY
-          echo "### CUDA (amd64 only)" >> $GITHUB_STEP_SUMMARY
-          echo '```bash' >> $GITHUB_STEP_SUMMARY
-          echo "docker pull ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:latest-cuda" >> $GITHUB_STEP_SUMMARY
-          echo '```' >> $GITHUB_STEP_SUMMARY
-          echo "### ROCM (amd64 only)" >> $GITHUB_STEP_SUMMARY
-          echo '```bash' >> $GITHUB_STEP_SUMMARY
-          echo "docker pull ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:latest-rocm" >> $GITHUB_STEP_SUMMARY
-          echo '```' >> $GITHUB_STEP_SUMMARY
-          echo "### Intel XPU (amd64 only)" >> $GITHUB_STEP_SUMMARY
-          echo '```bash' >> $GITHUB_STEP_SUMMARY
-          echo "docker pull ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:latest-xpu" >> $GITHUB_STEP_SUMMARY
-          echo '```' >> $GITHUB_STEP_SUMMARY
-
-  update-description:
-    needs: create-manifests
-    runs-on: ubuntu-latest
-    if: github.ref == 'refs/heads/main'
-    permissions:
-      packages: write
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
-
-      - name: Update Container Registry description
-        run: |
-          echo "Container registry descriptions updated automatically from README.md"
+          cat >> "$GITHUB_STEP_SUMMARY" <<EOF
+          ## Docker Images Published (${VERSION})
+          - \`docker pull ${IMAGE}:latest\` (amd64 + arm64)
+          - \`docker pull ${IMAGE}:latest-cuda\` (amd64)
+          - \`docker pull ${IMAGE}:latest-rocm\` (amd64)
+          - \`docker pull ${IMAGE}:latest-xpu\` (amd64)
+          EOF

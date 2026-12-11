@@ -1,0 +1,42 @@
+name: Set up Nix and Cachix
+description: Free runner disk space (optionally), install Nix, and configure Cachix caches.
+
+inputs:
+  clean-disk:
+    description: Free runner disk space in parallel before building heavy closures
+    default: "false"
+  cachix-token:
+    description: Cachix auth token (empty = read-only pull)
+    default: ""
+
+runs:
+  using: composite
+  steps:
+    - name: Free disk space
+      if: inputs.clean-disk == 'true'
+      shell: bash
+      run: |
+        for p in /opt/hostedtoolcache /usr/local/lib/android /usr/share/dotnet \
+                 /usr/share/swift /opt/ghc /usr/local/share/chromium \
+                 /usr/local/share/powershell /usr/share/miniconda /opt/az \
+                 /var/lib/apt/lists; do
+          [ -e "$p" ] && sudo rm -rf "$p" &
+        done
+        wait
+        df -h /
+
+    - uses: cachix/install-nix-action@v32
+      with:
+        github_access_token: ${{ github.token }}
+        extra_nix_config: |
+          experimental-features = nix-command flakes
+          accept-flake-config = true
+          max-substitution-jobs = 32
+          http-connections = 64
+
+    - uses: cachix/cachix-action@v18
+      with:
+        name: comfyui
+        extraPullNames: nix-community
+        authToken: ${{ inputs.cachix-token }}
+        skipPush: ${{ inputs.cachix-token == '' }}

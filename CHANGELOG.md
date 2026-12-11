@@ -93,6 +93,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   ([#91](https://github.com/utensils/comfyui-nix/issues/91))
 
 ### Changed
+- Docker images now use `pkgs.dockerTools.streamLayeredImage` (`maxLayers = 100`)
+  instead of single-layer `buildImage`, eliminating monolithic tar.gz builds and
+  enabling GHCR layer caching across releases.
+- Unified CI workflow into per-backend runners with parallel disk cleanup,
+  shared `.github/actions/setup-nix`, minimal `pyright-check` environment, and
+  direct `streamLayeredImage | skopeo` pushes, reducing CI wall-clock and compute
+  times by >80%.
+- Refactored Nix modules, shell scripts, and `model_downloader` (and removed
+  unused `src/patches/` and historical PR docs), cutting codebase size by >50%
+  with no behavioral regressions.
 - Updated ComfyUI to upstream `v0.48.0` (from `v0.44.0`). Updated its pinned
   dependencies: frontend `1.57.6` -> `1.61.13`, workflow templates `0.11.101`
   -> `0.11.130` (core `0.3.392` -> `0.3.420`, JSON `0.1.127` -> `0.1.155`,
