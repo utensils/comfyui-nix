@@ -92,7 +92,7 @@ jobs:
         run: |
           set -euo pipefail
           STREAMER=$(nix build --no-link --print-out-paths --max-jobs 1 --cores 2 ".#packages.x86_64-linux.${{ matrix.docker }}")
-          SKOPEO="$(nix build --no-link --print-out-paths --inputs-from . nixpkgs#skopeo)/bin/skopeo"
+          SKOPEO="$(nix build --no-link --print-out-paths --inputs-from . nixpkgs#skopeo.out)/bin/skopeo"
           if [[ "${GITHUB_REF}" == refs/tags/v* ]]; then
             PREFIX="${GITHUB_REF#refs/tags/v}"
           else
@@ -132,7 +132,7 @@ jobs:
         run: |
           set -euo pipefail
           STREAMER=$(nix build --no-link --print-out-paths --max-jobs 1 --cores 2 .#packages.aarch64-linux.dockerImage)
-          SKOPEO="$(nix build --no-link --print-out-paths --inputs-from . nixpkgs#skopeo)/bin/skopeo"
+          SKOPEO="$(nix build --no-link --print-out-paths --inputs-from . nixpkgs#skopeo.out)/bin/skopeo"
           if [[ "${GITHUB_REF}" == refs/tags/v* ]]; then
             PREFIX="${GITHUB_REF#refs/tags/v}"
           else
