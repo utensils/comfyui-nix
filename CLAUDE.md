@@ -65,8 +65,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ### Directory Structure
 
-- **src/custom_nodes/**: Bundled custom node extensions (model_downloader, etc.)
-- **src/patches/**: Runtime Python monkey-patches applied to ComfyUI internals (imported by the launcher's `sitecustomize.py`)
+- **src/custom_nodes/**: Bundled custom node extensions (`model_downloader`)
 - **nix/**: Flake modules and helpers
   - **versions.nix**: All version pins (ComfyUI, vendored wheels, custom nodes, PyTorch wheels)
   - **packages.nix**: Package definitions and the inline launcher script (`writeShellApplication`)
@@ -74,10 +73,10 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
   - **vendored-packages.nix**: Wheel-based packages (spandrel, frontend, docs, etc.) built from pins in `versions.nix`
   - **template-inputs.nix**: Pre-fetched template input files (auto-generated, do not edit manually)
   - **apps.nix**: Flake app definitions (run, update, Docker build commands)
-  - **docker.nix**: Docker image builders
+  - **docker.nix**: Layered Docker image streamers (`streamLayeredImage`, `maxLayers = 100`)
   - **checks.nix**: CI check definitions (ruff, pyright, nixfmt, shellcheck)
   - **custom-nodes.nix**: Bundled custom node package definitions
-  - **patches/**: Build-time `.patch` files applied to upstream ComfyUI source (distinct from `src/patches/`, which are runtime Python patches)
+  - **patches/**: Build-time `.patch` files applied to upstream ComfyUI source
   - **modules/comfyui.nix**: NixOS service module with declarative custom nodes
   - **lib/custom-nodes.nix**: Helper functions for custom node management
 - **scripts/**: Maintenance scripts (update-template-inputs.sh, push-to-cachix.sh, download-pulid-models.sh)

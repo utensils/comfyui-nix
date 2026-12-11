@@ -1,14 +1,3 @@
-# Custom node packages for ComfyUI
-#
-# These are pre-packaged custom nodes with their source code.
-# Python dependencies are provided by the main ComfyUI environment.
-#
-# Users can reference these in their NixOS config:
-#
-#   services.comfyui.customNodes = {
-#     impact-pack = comfyui-nix.customNodes.impact-pack;
-#   };
-#
 {
   pkgs,
   lib,
@@ -16,444 +5,109 @@
   versions,
 }:
 let
-  # Impact Pack custom node
-  impact-pack = pkgs.stdenv.mkDerivation {
-    pname = "comfyui-impact-pack";
-    version = versions.customNodes.impact-pack.version;
-
-    src = pkgs.fetchFromGitHub {
-      owner = versions.customNodes.impact-pack.owner;
-      repo = versions.customNodes.impact-pack.repo;
-      rev = versions.customNodes.impact-pack.rev;
-      hash = versions.customNodes.impact-pack.hash;
+  mkNode =
+    key:
+    {
+      pname,
+      description,
+      license,
+      deps ? "",
+    }:
+    let
+      v = versions.customNodes.${key};
+      depNames = lib.filter (s: s != "") (lib.splitString " " deps);
+    in
+    pkgs.stdenv.mkDerivation {
+      inherit pname;
+      version = v.version;
+      src = pkgs.fetchFromGitHub {
+        inherit (v)
+          owner
+          repo
+          rev
+          hash
+          ;
+      };
+      dontBuild = true;
+      dontConfigure = true;
+      installPhase = ''
+        runHook preInstall
+        mkdir -p $out
+        cp -r . $out/
+        runHook postInstall
+      '';
+      passthru.pythonDeps = ps: map (n: ps.${n}) depNames;
+      meta = {
+        inherit description license;
+        homepage = "https://github.com/${v.owner}/${v.repo}";
+      };
     };
-
-    dontBuild = true;
-    dontConfigure = true;
-
-    installPhase = ''
-      runHook preInstall
-      mkdir -p $out
-      cp -r . $out/
-      runHook postInstall
-    '';
-
-    # Python dependencies required by Impact Pack
-    passthru.pythonDeps =
-      ps: with ps; [
-        scikit-image
-        piexif
-        scipy
-        numpy
-        opencv4
-        matplotlib
-        dill
-        segment-anything
-        sam2
-      ];
-
-    meta = with lib; {
-      description = "ComfyUI Impact Pack - Detection, segmentation, and more";
-      homepage = "https://github.com/ltdrdata/ComfyUI-Impact-Pack";
-      license = licenses.gpl3;
-    };
-  };
-
-  # rgthree-comfy - Quality of life nodes
-  rgthree-comfy = pkgs.stdenv.mkDerivation {
-    pname = "rgthree-comfy";
-    version = versions.customNodes.rgthree-comfy.version;
-
-    src = pkgs.fetchFromGitHub {
-      owner = versions.customNodes.rgthree-comfy.owner;
-      repo = versions.customNodes.rgthree-comfy.repo;
-      rev = versions.customNodes.rgthree-comfy.rev;
-      hash = versions.customNodes.rgthree-comfy.hash;
-    };
-
-    dontBuild = true;
-    dontConfigure = true;
-
-    installPhase = ''
-      runHook preInstall
-      mkdir -p $out
-      cp -r . $out/
-      runHook postInstall
-    '';
-
-    # No additional Python dependencies needed
-    passthru.pythonDeps = ps: [ ];
-
-    meta = with lib; {
-      description = "rgthree-comfy - Quality of life nodes for ComfyUI";
-      homepage = "https://github.com/rgthree/rgthree-comfy";
-      license = licenses.mit;
-    };
-  };
-
-  # KJNodes - Utility nodes
-  kjnodes = pkgs.stdenv.mkDerivation {
-    pname = "comfyui-kjnodes";
-    version = versions.customNodes.kjnodes.version;
-
-    src = pkgs.fetchFromGitHub {
-      owner = versions.customNodes.kjnodes.owner;
-      repo = versions.customNodes.kjnodes.repo;
-      rev = versions.customNodes.kjnodes.rev;
-      hash = versions.customNodes.kjnodes.hash;
-    };
-
-    dontBuild = true;
-    dontConfigure = true;
-
-    installPhase = ''
-      runHook preInstall
-      mkdir -p $out
-      cp -r . $out/
-      runHook postInstall
-    '';
-
-    # Python dependencies required by KJNodes
-    passthru.pythonDeps =
-      ps: with ps; [
-        color-matcher
-        mss
-      ];
-
-    meta = with lib; {
-      description = "ComfyUI KJNodes - Various utility nodes";
-      homepage = "https://github.com/kijai/ComfyUI-KJNodes";
-      license = licenses.gpl3;
-    };
-  };
-
-  # ComfyUI-GGUF - GGUF quantization support for native ComfyUI models
-  gguf = pkgs.stdenv.mkDerivation {
-    pname = "comfyui-gguf";
-    version = versions.customNodes.gguf.version;
-
-    src = pkgs.fetchFromGitHub {
-      owner = versions.customNodes.gguf.owner;
-      repo = versions.customNodes.gguf.repo;
-      rev = versions.customNodes.gguf.rev;
-      hash = versions.customNodes.gguf.hash;
-    };
-
-    dontBuild = true;
-    dontConfigure = true;
-
-    installPhase = ''
-      runHook preInstall
-      mkdir -p $out
-      cp -r . $out/
-      runHook postInstall
-    '';
-
-    # Python dependencies required by ComfyUI-GGUF
-    passthru.pythonDeps =
-      ps: with ps; [
-        gguf
-        sentencepiece
-        protobuf
-      ];
-
-    meta = with lib; {
-      description = "ComfyUI-GGUF - GGUF quantization support for native ComfyUI models";
-      homepage = "https://github.com/city96/ComfyUI-GGUF";
-      license = licenses.asl20;
-    };
-  };
-
-  # ComfyUI-LTXVideo - LTX-Video support for ComfyUI
-  ltxvideo = pkgs.stdenv.mkDerivation {
-    pname = "comfyui-ltxvideo";
-    version = versions.customNodes.ltxvideo.version;
-
-    src = pkgs.fetchFromGitHub {
-      owner = versions.customNodes.ltxvideo.owner;
-      repo = versions.customNodes.ltxvideo.repo;
-      rev = versions.customNodes.ltxvideo.rev;
-      hash = versions.customNodes.ltxvideo.hash;
-    };
-
-    dontBuild = true;
-    dontConfigure = true;
-
-    installPhase = ''
-      runHook preInstall
-      mkdir -p $out
-      cp -r . $out/
-      runHook postInstall
-    '';
-
-    passthru.pythonDeps =
-      ps: with ps; [
-        diffusers
-        einops
-        huggingface-hub
-        kornia
-        transformers
-        timm
-      ];
-
-    meta = with lib; {
-      description = "ComfyUI-LTXVideo - LTX-Video support for ComfyUI";
-      homepage = "https://github.com/Lightricks/ComfyUI-LTXVideo";
-      license = licenses.asl20;
-    };
-  };
-
-  # ComfyUI-Florence2 - Microsoft Florence2 VLM inference
-  florence2 = pkgs.stdenv.mkDerivation {
-    pname = "comfyui-florence2";
-    version = versions.customNodes.florence2.version;
-
-    src = pkgs.fetchFromGitHub {
-      owner = versions.customNodes.florence2.owner;
-      repo = versions.customNodes.florence2.repo;
-      rev = versions.customNodes.florence2.rev;
-      hash = versions.customNodes.florence2.hash;
-    };
-
-    dontBuild = true;
-    dontConfigure = true;
-
-    installPhase = ''
-      runHook preInstall
-      mkdir -p $out
-      cp -r . $out/
-      runHook postInstall
-    '';
-
-    passthru.pythonDeps =
-      ps: with ps; [
-        transformers
-        matplotlib
-        timm
-        pillow
-        peft
-        accelerate
-      ];
-
-    meta = with lib; {
-      description = "ComfyUI-Florence2 - Microsoft Florence2 VLM inference";
-      homepage = "https://github.com/kijai/ComfyUI-Florence2";
-      license = licenses.mit;
-    };
-  };
-
-  # ComfyUI_bitsandbytes_NF4 - NF4 quantization support
-  bitsandbytes-nf4 = pkgs.stdenv.mkDerivation {
-    pname = "comfyui-bitsandbytes-nf4";
-    version = versions.customNodes.bitsandbytes-nf4.version;
-
-    src = pkgs.fetchFromGitHub {
-      owner = versions.customNodes.bitsandbytes-nf4.owner;
-      repo = versions.customNodes.bitsandbytes-nf4.repo;
-      rev = versions.customNodes.bitsandbytes-nf4.rev;
-      hash = versions.customNodes.bitsandbytes-nf4.hash;
-    };
-
-    dontBuild = true;
-    dontConfigure = true;
-
-    installPhase = ''
-      runHook preInstall
-      mkdir -p $out
-      cp -r . $out/
-      runHook postInstall
-    '';
-
-    passthru.pythonDeps =
-      ps: with ps; [
-        bitsandbytes
-      ];
-
-    meta = with lib; {
-      description = "ComfyUI_bitsandbytes_NF4 - NF4 quantization for Flux models";
-      homepage = "https://github.com/comfyanonymous/ComfyUI_bitsandbytes_NF4";
-      license = licenses.agpl3Only;
-    };
-  };
-
-  # x-flux-comfyui - XLabs Flux LoRA and ControlNet
-  x-flux = pkgs.stdenv.mkDerivation {
-    pname = "x-flux-comfyui";
-    version = versions.customNodes.x-flux.version;
-
-    src = pkgs.fetchFromGitHub {
-      owner = versions.customNodes.x-flux.owner;
-      repo = versions.customNodes.x-flux.repo;
-      rev = versions.customNodes.x-flux.rev;
-      hash = versions.customNodes.x-flux.hash;
-    };
-
-    dontBuild = true;
-    dontConfigure = true;
-
-    installPhase = ''
-      runHook preInstall
-      mkdir -p $out
-      cp -r . $out/
-      runHook postInstall
-    '';
-
-    passthru.pythonDeps =
-      ps: with ps; [
-        gitpython
-        einops
-        transformers
-        diffusers
-        sentencepiece
-        opencv4
-      ];
-
-    meta = with lib; {
-      description = "x-flux-comfyui - XLabs Flux LoRA and ControlNet support";
-      homepage = "https://github.com/XLabs-AI/x-flux-comfyui";
-      license = licenses.asl20;
-    };
-  };
-
-  # ComfyUI-MMAudio - Audio generation from video
-  mmaudio = pkgs.stdenv.mkDerivation {
-    pname = "comfyui-mmaudio";
-    version = versions.customNodes.mmaudio.version;
-
-    src = pkgs.fetchFromGitHub {
-      owner = versions.customNodes.mmaudio.owner;
-      repo = versions.customNodes.mmaudio.repo;
-      rev = versions.customNodes.mmaudio.rev;
-      hash = versions.customNodes.mmaudio.hash;
-    };
-
-    dontBuild = true;
-    dontConfigure = true;
-
-    installPhase = ''
-      runHook preInstall
-      mkdir -p $out
-      cp -r . $out/
-      runHook postInstall
-    '';
-
-    passthru.pythonDeps =
-      ps: with ps; [
-        librosa
-        torchdiffeq
-        einops
-        timm
-        omegaconf
-        open-clip-torch
-        accelerate
-        ftfy
-        torchaudio
-      ];
-
-    meta = with lib; {
-      description = "ComfyUI-MMAudio - Synchronized audio generation from video";
-      homepage = "https://github.com/kijai/ComfyUI-MMAudio";
-      license = licenses.mit;
-    };
-  };
-
-  # PuLID_ComfyUI - PuLID face ID for ComfyUI
-  pulid = pkgs.stdenv.mkDerivation {
-    pname = "pulid-comfyui";
-    version = versions.customNodes.pulid.version;
-
-    src = pkgs.fetchFromGitHub {
-      owner = versions.customNodes.pulid.owner;
-      repo = versions.customNodes.pulid.repo;
-      rev = versions.customNodes.pulid.rev;
-      hash = versions.customNodes.pulid.hash;
-    };
-
-    dontBuild = true;
-    dontConfigure = true;
-
-    installPhase = ''
-      runHook preInstall
-      mkdir -p $out
-      cp -r . $out/
-      runHook postInstall
-    '';
-
-    # Face analysis dependencies - insightface works on all platforms via onnxruntime
-    # (mxnet dependency is removed in python-overrides.nix for cross-platform support)
-    passthru.pythonDeps =
-      ps: with ps; [
-        onnxruntime
-        ftfy
-        timm
-        insightface
-        facexlib
-      ];
-
-    meta = with lib; {
-      description = "PuLID_ComfyUI - PuLID face ID implementation for ComfyUI";
-      homepage = "https://github.com/cubiq/PuLID_ComfyUI";
-      license = licenses.asl20;
-    };
-  };
-
-  # ComfyUI-WanVideoWrapper - WanVideo wrapper for ComfyUI
-  wanvideo = pkgs.stdenv.mkDerivation {
-    pname = "comfyui-wanvideo";
-    version = versions.customNodes.wanvideo.version;
-
-    src = pkgs.fetchFromGitHub {
-      owner = versions.customNodes.wanvideo.owner;
-      repo = versions.customNodes.wanvideo.repo;
-      rev = versions.customNodes.wanvideo.rev;
-      hash = versions.customNodes.wanvideo.hash;
-    };
-
-    dontBuild = true;
-    dontConfigure = true;
-
-    installPhase = ''
-      runHook preInstall
-      mkdir -p $out
-      cp -r . $out/
-      runHook postInstall
-    '';
-
-    passthru.pythonDeps =
-      ps: with ps; [
-        ftfy
-        accelerate
-        peft
-        diffusers
-        sentencepiece
-        protobuf
-        gguf
-        opencv4
-        scipy
-        einops
-        torchaudio
-      ];
-
-    meta = with lib; {
-      description = "ComfyUI-WanVideoWrapper - WanVideo wrapper for ComfyUI";
-      homepage = "https://github.com/kijai/ComfyUI-WanVideoWrapper";
-      license = licenses.asl20;
-    };
-  };
-
+  l = lib.licenses;
 in
-{
-  inherit
-    impact-pack
-    rgthree-comfy
-    kjnodes
-    gguf
-    ltxvideo
-    florence2
-    bitsandbytes-nf4
-    x-flux
-    mmaudio
-    pulid
-    wanvideo
-    ;
+lib.mapAttrs mkNode {
+  impact-pack = {
+    pname = "comfyui-impact-pack";
+    description = "ComfyUI Impact Pack - Detection, segmentation, and more";
+    license = l.gpl3;
+    deps = "scikit-image piexif scipy numpy opencv4 matplotlib dill segment-anything sam2";
+  };
+  rgthree-comfy = {
+    pname = "rgthree-comfy";
+    description = "rgthree-comfy - Quality of life nodes for ComfyUI";
+    license = l.mit;
+  };
+  kjnodes = {
+    pname = "comfyui-kjnodes";
+    description = "ComfyUI KJNodes - Various utility nodes";
+    license = l.gpl3;
+    deps = "color-matcher mss";
+  };
+  gguf = {
+    pname = "comfyui-gguf";
+    description = "ComfyUI-GGUF - GGUF quantization support for native ComfyUI models";
+    license = l.asl20;
+    deps = "gguf sentencepiece protobuf";
+  };
+  ltxvideo = {
+    pname = "comfyui-ltxvideo";
+    description = "ComfyUI-LTXVideo - LTX-Video support for ComfyUI";
+    license = l.asl20;
+    deps = "diffusers einops huggingface-hub kornia transformers timm";
+  };
+  florence2 = {
+    pname = "comfyui-florence2";
+    description = "ComfyUI-Florence2 - Microsoft Florence2 VLM inference";
+    license = l.mit;
+    deps = "transformers matplotlib timm pillow peft accelerate";
+  };
+  bitsandbytes-nf4 = {
+    pname = "comfyui-bitsandbytes-nf4";
+    description = "ComfyUI_bitsandbytes_NF4 - NF4 quantization for Flux models";
+    license = l.agpl3Only;
+    deps = "bitsandbytes";
+  };
+  x-flux = {
+    pname = "x-flux-comfyui";
+    description = "x-flux-comfyui - XLabs Flux LoRA and ControlNet support";
+    license = l.asl20;
+    deps = "gitpython einops transformers diffusers sentencepiece opencv4";
+  };
+  mmaudio = {
+    pname = "comfyui-mmaudio";
+    description = "ComfyUI-MMAudio - Synchronized audio generation from video";
+    license = l.mit;
+    deps = "librosa torchdiffeq einops timm omegaconf open-clip-torch accelerate ftfy torchaudio";
+  };
+  pulid = {
+    pname = "pulid-comfyui";
+    description = "PuLID_ComfyUI - PuLID face ID implementation for ComfyUI";
+    license = l.asl20;
+    deps = "onnxruntime ftfy timm insightface facexlib";
+  };
+  wanvideo = {
+    pname = "comfyui-wanvideo";
+    description = "ComfyUI-WanVideoWrapper - WanVideo wrapper for ComfyUI";
+    license = l.asl20;
+    deps = "ftfy accelerate peft diffusers sentencepiece protobuf gguf opencv4 scipy einops torchaudio";
+  };
 }
