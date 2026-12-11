@@ -463,6 +463,7 @@ nix profile add github:utensils/comfyui-nix#xpu
 | `extraPythonPackages` | `null`          | Extra declarative Python dependencies             |
 | `customNodes`   | `{}`                 | Declarative custom nodes (see below)             |
 | `bundledCustomNodes` | `true`          | Link the bundled custom nodes into `custom_nodes/` |
+| `bundledTemplateInputs` | `true`       | Copy bundled workflow template inputs into `input/` (uses reflinks when supported) |
 | `requiresMounts`| `[]`                 | Mount units to wait for before starting          |
 
 `cudaCapabilities` maps to `nixpkgs.config.cudaCapabilities`, so setting it will

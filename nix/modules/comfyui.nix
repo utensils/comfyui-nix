@@ -64,10 +64,12 @@ let
     "--use-pytorch-cross-attention"
   ]
   ++ cfg.extraArgs;
-  # The launcher reads COMFY_SKIP_BUNDLED_NODES; cfg.environment still wins so a
-  # user can override it explicitly.
+  # The launcher reads COMFY_SKIP_BUNDLED_NODES / COMFY_SKIP_TEMPLATE_INPUTS;
+  # cfg.environment still wins so a user can override them explicitly.
   env =
-    lib.optionalAttrs (!cfg.bundledCustomNodes) { COMFY_SKIP_BUNDLED_NODES = "1"; } // cfg.environment;
+    lib.optionalAttrs (!cfg.bundledCustomNodes) { COMFY_SKIP_BUNDLED_NODES = "1"; }
+    // lib.optionalAttrs (!cfg.bundledTemplateInputs) { COMFY_SKIP_TEMPLATE_INPUTS = "1"; }
+    // cfg.environment;
   escapedArgs = lib.concatStringsSep " " (map lib.escapeShellArg args);
   execStart = "${effectivePackage}/bin/comfy-ui ${escapedArgs}";
 
@@ -443,6 +445,25 @@ in
         Disabling this removes the symlinks pointing at this build's bundled
         nodes. Directories you own, and customNodes entries you declared, are
         left alone.
+      '';
+    };
+
+    bundledTemplateInputs = lib.mkOption {
+      type = lib.types.bool;
+      default = true;
+      description = ''
+        Whether to copy bundled workflow template input files into input/ at
+        service start (using reflinks where the filesystem supports them).
+
+        ComfyUI rejects symlinks into /nix/store during input validation
+        (GHSA-779p-m5rp-r4h4), so template inputs are placed as real files.
+        On CoW filesystems (btrfs, XFS, bcachefs, APFS) reflinks share data
+        blocks with negligible extra disk usage. Set to false on non-CoW
+        filesystems if you want to skip duplicating ~1.6 GB of template media.
+
+        Disabling this removes files previously placed by the launcher (and any
+        legacy /nix/store symlinks for template inputs); your own files in
+        input/ are left untouched.
       '';
     };
 
