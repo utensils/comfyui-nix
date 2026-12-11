@@ -367,8 +367,10 @@ jobs:
       - name: Build Docker image with Nix
         run: |
           echo "Building ${{ matrix.variant }} variant for ${{ matrix.arch }}..."
-          # For CUDA/ROCm builds, limit parallelism to reduce memory pressure
-          if [[ "${{ matrix.variant }}" =~ ^cuda$|^rocm$|^xpu$ ]]; then
+          # For GPU variants and aarch64-linux builds, limit parallelism to reduce
+          # memory pressure (ubuntu-24.04-arm OOM-killed uncapped concurrent builds
+          # with exit code 137).
+          if [[ "${{ matrix.variant }}" =~ ^cuda$|^rocm$|^xpu$ || "${{ matrix.arch }}" == "aarch64-linux" ]]; then
             nix build .#packages.${{ matrix.arch }}.${{ matrix.nix_target }} --print-build-logs --max-jobs 1 --cores 2
           else
             nix build .#packages.${{ matrix.arch }}.${{ matrix.nix_target }} --print-build-logs
