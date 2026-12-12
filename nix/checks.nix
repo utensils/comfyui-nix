@@ -247,6 +247,42 @@ in
     name = "extra-python-packages-runtime";
     package = packages.default;
   };
+  venv-precedence = pkgs.runCommand "venv-precedence" { nativeBuildInputs = [ packages.default ]; } ''
+    launcher=$(readlink -f ${packages.default}/bin/comfy-ui)
+    ! grep -q 'PIP_TARGET=' "$launcher"
+    grep -q 'exec "\$VENV_DIR/bin/python"' "$launcher"
+
+    base=$(mktemp -d)
+    # Run the actual launcher up through ComfyUI --help to generate .venv, sitecustomize.py, and Manager config.
+    COMFY_SKIP_TEMPLATE_INPUTS=1 COMFY_SKIP_BUNDLED_NODES=1 \
+      "$launcher" --base-directory "$base" --help >/dev/null
+
+    grep -q '^use_uv = False$' "$base/user/__manager/config.ini"
+    constraints=$(sed -n 's/.*PIP_CONSTRAINT="\([^"]*\)".*/\1/p' "$launcher" | head -n1)
+    test -f "$constraints"
+    ! grep -q '^huggingface-hub<2\.0$' "$constraints"
+
+    venv="$base/.venv"
+    sp="$venv/lib/python${(pythonFor "none").pythonVersion}/site-packages"
+    echo 'SHADOW = True' > "$sp/aiohttp.py"
+    echo 'VENV_ONLY = True' > "$sp/comfy_venv_only_test.py"
+
+    VIRTUAL_ENV="$venv" PYTHONPATH="$base/.comfyui_sitecustomize" "$venv/bin/python" -s - <<'PY'
+    import importlib.metadata, os, sys
+    import aiohttp, comfy_venv_only_test
+    assert os.path.realpath(sys.prefix) == os.path.realpath(os.environ["VIRTUAL_ENV"])
+    assert not getattr(aiohttp, "SHADOW", False), f"venv shadowed Nix aiohttp: {aiohttp.__file__}"
+    assert comfy_venv_only_test.VENV_ONLY is True
+    assert importlib.metadata.version("torch")
+    assert importlib.metadata.version("huggingface-hub")
+    PY
+
+    VIRTUAL_ENV="$venv" PYTHONPATH="$base/.comfyui_sitecustomize" COMFY_VENV_PRECEDENCE=prefer-venv "$venv/bin/python" -s - <<'PY'
+    import aiohttp
+    assert getattr(aiohttp, "SHADOW", False) is True, f"prefer-venv did not override Nix: {aiohttp.__file__}"
+    PY
+    touch $out
+  '';
   nixos-module-namespace =
     assert upstreamModuleDisabled;
     pkgs.runCommand "nixos-module-namespace" { } "touch $out";

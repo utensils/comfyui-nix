@@ -54,6 +54,7 @@ jobs:
               python-runtime-deps
               extra-python-packages
               extra-python-packages-runtime
+              venv-precedence
               comfy-extras-imports
               package
           - variant: cuda

@@ -23,6 +23,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   ([#92](https://github.com/utensils/comfyui-nix/issues/92))
 
 ### Fixed
+- Launcher now executes ComfyUI through the PEP 405 `.venv/bin/python` symlink
+  instead of exporting `PIP_TARGET`, reorders `sys.path` in `sitecustomize.py`
+  to preserve Nix-first precedence by default, removes the stale
+  `huggingface-hub<2.0` pip constraint, and defaults ComfyUI-Manager's
+  `use_uv = False` so `pip` recognizes Nix-provided packages instead of
+  re-downloading gigabytes of duplicate PyTorch/CUDA wheels into `.venv`.
+  ([#132](https://github.com/utensils/comfyui-nix/issues/132))
 - Workflow template input files in `input/` are now copied as real files using
   `cp -L --reflink=auto --no-preserve=mode` (replacing legacy `/nix/store`
   symlinks and tracking managed files in `input/.comfy-template-inputs`), so
