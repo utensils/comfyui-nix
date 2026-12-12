@@ -75,7 +75,6 @@ let
   };
 
   pipConstraints = pkgs.writeText "pip-constraints.txt" ''
-    huggingface-hub<2.0
     transformers>=4.50.3
     torch>=2.0.0
     torchvision>=0.15.0
@@ -101,6 +100,8 @@ let
     [default]
     security_level = normal
     network_mode = personal_cloud
+    # uv pip ignores PEP 405 include-system-site-packages and would re-download Nix packages.
+    use_uv = False
   '';
 
   pythonRuntime = python.withPackages (
@@ -335,16 +336,19 @@ let
         ln -sfn "${pythonRuntime}/bin/$bin" "$VENV_DIR/bin/$bin"
       done
 
-      export VIRTUAL_ENV="$VENV_DIR" PIP_TARGET="$SITE_PACKAGES"
+      export VIRTUAL_ENV="$VENV_DIR"
+      export PATH="$VENV_DIR/bin:$PATH"
       SITE_CUSTOMIZE_DIR="$BASE_DIR/.comfyui_sitecustomize"
       mkdir -p "$SITE_CUSTOMIZE_DIR"
       cat > "$SITE_CUSTOMIZE_DIR/sitecustomize.py" <<'PY'
       import os, site, sys
       venv = os.environ.get("VIRTUAL_ENV")
       if venv:
-          sp = os.path.join(venv, "lib", f"python{sys.version_info.major}.{sys.version_info.minor}", "site-packages")
+          sp = os.path.realpath(os.path.join(venv, "lib", f"python{sys.version_info.major}.{sys.version_info.minor}", "site-packages"))
           if os.path.isdir(sp):
-              sys.path.insert(0, sp) if os.environ.get("COMFY_VENV_PRECEDENCE", "") == "prefer-venv" else site.addsitedir(sp)
+              site.addsitedir(sp)
+              rest = [p for p in sys.path if not (p and os.path.realpath(p) == sp)]
+              sys.path[:] = [sp, *rest] if os.environ.get("COMFY_VENV_PRECEDENCE", "") == "prefer-venv" else [*rest, sp]
       PY
       export PYTHONPATH="$SITE_CUSTOMIZE_DIR''${PYTHONPATH:+:$PYTHONPATH}"
 
@@ -410,7 +414,7 @@ let
         (sleep 3 && ${browserCommand} "http://127.0.0.1:$PORT" 2>/dev/null) &
       fi
 
-      exec "${pythonRuntime}/bin/python" "${comfyuiSrc}/main.py" \
+      exec "$VENV_DIR/bin/python" "${comfyuiSrc}/main.py" \
         --base-directory "$BASE_DIR" \
         --front-end-root "${frontendRoot}" \
         --database-url "sqlite:///$BASE_DIR/user/comfyui.db" \
