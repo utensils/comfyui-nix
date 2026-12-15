@@ -100,6 +100,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   ([#91](https://github.com/utensils/comfyui-nix/issues/91))
 
 ### Changed
+- Updated ComfyUI to upstream `v0.49.0` (from `v0.48.0`). Updated its pinned
+  dependencies: frontend `1.61.13` -> `1.61.21`, workflow templates `0.11.130`
+  -> `0.11.135` (core `0.3.420` -> `0.3.425`, JSON `0.1.155` -> `0.1.160`,
+  media assets 03 `0.1.12` -> `0.1.16`), embedded docs `0.5.19` -> `0.5.20`,
+  and comfy-kitchen `0.2.43` -> `0.2.44`.
 - Docker images now use `pkgs.dockerTools.streamLayeredImage` (`maxLayers = 100`)
   instead of single-layer `buildImage`, eliminating monolithic tar.gz builds and
   enabling GHCR layer caching across releases.
