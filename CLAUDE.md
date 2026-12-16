@@ -54,7 +54,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 ## Version Management
 
 - Current ComfyUI version: read `comfyui.version` in `nix/versions.nix` — that file is the single source of truth; do not restate the version here (it drifts)
-- To update ComfyUI: modify `version`, `rev`, and `hash` in `nix/versions.nix`
+- To update ComfyUI: update `inputs.comfyui.url` in `flake.nix`, run `nix flake lock --update-input comfyui`, and update `comfyui.version` and `comfyui.releaseDate` in `nix/versions.nix`
 - Vendored wheels (spandrel, frontend, docs, etc.) also pinned in `nix/versions.nix`
 - Template input files: auto-generated in `nix/template-inputs.nix`
   - Update with: `./scripts/update-template-inputs.sh && git add nix/template-inputs.nix`

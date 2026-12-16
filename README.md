@@ -551,6 +551,49 @@ beneath its extension directory, so its Python dependencies can be declared as
 above, but the node still needs writable-state handling before it is suitable
 for a fully declarative deployment.
 
+### Using a ComfyUI Fork
+
+ComfyUI's upstream source is declared as the `comfyui` flake input (`flake = false`), so you can point at any fork, PR branch, or commit without forking this repository or computing hashes:
+
+```bash
+# Run directly from a fork or branch
+nix run github:utensils/comfyui-nix#cuda --override-input comfyui github:<owner>/ComfyUI/<branch-or-rev>
+```
+
+In a NixOS or downstream flake:
+
+```nix
+{
+  inputs = {
+    comfyui-fork = {
+      url = "github:<owner>/ComfyUI/<branch-or-rev>";
+      flake = false;
+    };
+    comfyui-nix = {
+      url = "github:utensils/comfyui-nix";
+      inputs.comfyui.follows = "comfyui-fork";
+    };
+  };
+}
+```
+
+All packages, apps, overlays, and `services.comfyui` automatically build against the overridden `comfyui` input while reusing the cached Python/PyTorch environment.
+
+If you need to override the source per-package or adjust the applied patches (for example, if a fork diverges from `nix/patches/comfyui-cpu-fallback.patch`), use `withComfyuiSrc`:
+
+```nix
+# Keep default patches
+comfyui-nix.packages.${system}.cuda.withComfyuiSrc inputs.comfyui-fork
+
+# Or override patches (e.g. disable default patches; `src` may be omitted when using `inputs.comfyui.follows`)
+comfyui-nix.packages.${system}.cuda.withComfyuiSrc {
+  src = inputs.comfyui-fork;
+  patches = [ ];
+}
+```
+
+When setting a custom `services.comfyui.package = ...withComfyuiSrc ...`, chain `.withExtraPythonPackages` on `services.comfyui.package` directly (or override `inputs.comfyui.follows` instead if you want to keep using `services.comfyui.extraPythonPackages`).
+
 ## Docker / Podman
 
 Pre-built images on GitHub Container Registry:

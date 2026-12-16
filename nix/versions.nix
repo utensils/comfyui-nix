@@ -27,11 +27,10 @@ let
   };
 in
 {
+  # ComfyUI source rev/hash are pinned by the `comfyui` flake input in flake.nix / flake.lock.
   comfyui = {
     version = "0.49.0";
     releaseDate = "2026-12-15T01:20:26Z";
-    rev = "81ede5430d11d1b4020e8bf0d84fbf990896696e";
-    hash = "sha256-8ew1wqgDIgqUXKUAXRQ5+FZHdwvknhh82QBsMzGhPOM=";
   };
 
   vendored = {

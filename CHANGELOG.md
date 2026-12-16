@@ -8,6 +8,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- ComfyUI source is now a `comfyui` non-flake input in `flake.nix` (`flake = false`),
+  allowing users to point at any ComfyUI fork, branch, or commit via
+  `inputs.comfyui-nix.inputs.comfyui.follows` or `--override-input comfyui ...`
+  without forking `comfyui-nix`. Packages also expose `passthru.withComfyuiSrc`
+  (supporting both a source directly and `{ src, patches ? ... }`) for
+  per-package source and patch overrides while preserving the cached Python/GPU
+  runtime.
+  ([#135](https://github.com/utensils/comfyui-nix/issues/135))
 - `services.comfyui.bundledTemplateInputs` (and `COMFY_SKIP_TEMPLATE_INPUTS=1`)
   to opt out of placing bundled workflow template input files in `input/` (for
   example on non-CoW filesystems). Disabling it removes files previously placed
