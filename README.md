@@ -585,12 +585,14 @@ If you need to override the source per-package or adjust the applied patches (fo
 # Keep default patches
 comfyui-nix.packages.${system}.cuda.withComfyuiSrc inputs.comfyui-fork
 
-# Or override patches (e.g. disable default patches)
+# Or override patches (e.g. disable default patches; `src` may be omitted when using `inputs.comfyui.follows`)
 comfyui-nix.packages.${system}.cuda.withComfyuiSrc {
   src = inputs.comfyui-fork;
   patches = [ ];
 }
 ```
+
+When setting a custom `services.comfyui.package = ...withComfyuiSrc ...`, chain `.withExtraPythonPackages` on `services.comfyui.package` directly (or override `inputs.comfyui.follows` instead if you want to keep using `services.comfyui.extraPythonPackages`).
 
 ## Docker / Podman
 

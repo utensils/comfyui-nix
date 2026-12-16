@@ -292,11 +292,17 @@ in
   comfyui-src-override =
     let
       fakeSrc = pkgs.writeTextDir "main.py" "print('fork')\n";
+      fakeFlakeInput = {
+        outPath = "${fakeSrc}";
+      };
       overridden = packages.default.withComfyuiSrc {
         src = fakeSrc;
         patches = [ ];
       };
       overriddenDefaultPatches = packages.default.withComfyuiSrc fakeSrc;
+      overriddenSpecDefaultPatches = packages.default.withComfyuiSrc { src = fakeSrc; };
+      overriddenFlakeInput = packages.default.withComfyuiSrc fakeFlakeInput;
+      overriddenPatchesOnly = packages.default.withComfyuiSrc { patches = [ ]; };
       composedA = overridden.withExtraPythonPackages (ps: [ ps.bcrypt ]);
       composedB = (packages.default.withExtraPythonPackages (ps: [ ps.bcrypt ])).withComfyuiSrc {
         src = fakeSrc;
@@ -311,8 +317,24 @@ in
       ) backendSpecs;
     in
     assert overridden.comfyuiSrc == fakeSrc;
+    assert overridden.outPath != packages.default.outPath;
     assert overriddenDefaultPatches.comfyuiSrc != fakeSrc;
     assert overriddenDefaultPatches.comfyuiSrc != packages.default.comfyuiSrc;
+    assert overriddenSpecDefaultPatches.outPath == overriddenDefaultPatches.outPath;
+    assert overriddenFlakeInput.comfyuiSrc != packages.default.comfyuiSrc;
+    assert overriddenPatchesOnly.comfyuiSrc != packages.default.comfyuiSrc;
+    assert overriddenPatchesOnly.pythonRuntime.outPath == packages.default.pythonRuntime.outPath;
+    assert
+      !(builtins.tryEval (
+        builtins.seq
+          (packages.default.withComfyuiSrc {
+            src = fakeSrc;
+            patchess = [ ];
+          }).outPath
+          true
+      )).success;
+    assert
+      !(builtins.tryEval (builtins.seq (packages.default.withComfyuiSrc { }).outPath true)).success;
     assert backendsPreserved;
     assert composedA.comfyuiSrc == fakeSrc;
     assert composedB.comfyuiSrc == fakeSrc;

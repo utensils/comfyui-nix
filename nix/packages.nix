@@ -4,7 +4,7 @@
   versions,
   pythonOverrides,
   comfyuiSrc,
-  comfyuiPatches ? [ ../nix/patches/comfyui-cpu-fallback.patch ],
+  comfyuiPatches ? [ ./patches/comfyui-cpu-fallback.patch ],
   gpuSupport ? "none", # "none", "cuda", "rocm", "xpu"
   extraPythonPackages ? (_: [ ]),
 }:
@@ -462,8 +462,19 @@ let
       withComfyuiSrc =
         arg:
         let
-          isSpec = builtins.isAttrs arg && !(arg ? outPath) && arg ? src;
+          isSpec = builtins.isAttrs arg && !(arg ? outPath) && !(arg ? __toString);
+          unknownAttrs = lib.attrNames (
+            removeAttrs arg [
+              "src"
+              "patches"
+            ]
+          );
         in
+        assert lib.assertMsg (!isSpec || unknownAttrs == [ ])
+          "withComfyuiSrc: unexpected attribute(s): ${lib.concatStringsSep ", " unknownAttrs} (expected 'src' and/or 'patches')";
+        assert lib.assertMsg (
+          !isSpec || arg ? src || arg ? patches
+        ) "withComfyuiSrc: attrset argument must specify at least 'src' or 'patches'";
         (import ./packages.nix {
           inherit
             pkgs
@@ -473,7 +484,7 @@ let
             gpuSupport
             extraPythonPackages
             ;
-          comfyuiSrc = if isSpec then arg.src else arg;
+          comfyuiSrc = if isSpec then arg.src or comfyuiSrc else arg;
           comfyuiPatches = if isSpec then arg.patches or comfyuiPatches else comfyuiPatches;
         }).default;
     };
