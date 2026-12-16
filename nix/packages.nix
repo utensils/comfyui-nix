@@ -3,6 +3,8 @@
   lib,
   versions,
   pythonOverrides,
+  comfyuiSrc,
+  comfyuiPatches ? [ ../nix/patches/comfyui-cpu-fallback.patch ],
   gpuSupport ? "none", # "none", "cuda", "rocm", "xpu"
   extraPythonPackages ? (_: [ ]),
 }:
@@ -61,14 +63,15 @@ let
       versions
       ;
   };
-  comfyuiSrc = pkgs.applyPatches {
-    src = pkgs.fetchFromGitHub {
-      owner = "Comfy-Org";
-      repo = "ComfyUI";
-      inherit (versions.comfyui) rev hash;
-    };
-    patches = [ ../nix/patches/comfyui-cpu-fallback.patch ];
-  };
+  patchedComfyuiSrc =
+    if comfyuiPatches == [ ] then
+      comfyuiSrc
+    else
+      pkgs.applyPatches {
+        name = "comfyui-source";
+        src = comfyuiSrc;
+        patches = comfyuiPatches;
+      };
   modelDownloaderDir = builtins.path {
     path = ../src/custom_nodes/model_downloader;
     name = "comfyui-model-downloader";
@@ -414,7 +417,7 @@ let
         (sleep 3 && ${browserCommand} "http://127.0.0.1:$PORT" 2>/dev/null) &
       fi
 
-      exec "$VENV_DIR/bin/python" "${comfyuiSrc}/main.py" \
+      exec "$VENV_DIR/bin/python" "${patchedComfyuiSrc}/main.py" \
         --base-directory "$BASE_DIR" \
         --front-end-root "${frontendRoot}" \
         --database-url "sqlite:///$BASE_DIR/user/comfyui.db" \
@@ -435,12 +438,12 @@ let
     '';
     passthru = {
       inherit
-        comfyuiSrc
         customNodes
         pythonRuntime
         modelDownloaderDir
         frontendRoot
         ;
+      comfyuiSrc = patchedComfyuiSrc;
       version = versions.comfyui.version;
       withExtraPythonPackages =
         packages:
@@ -450,9 +453,28 @@ let
             lib
             versions
             pythonOverrides
+            comfyuiSrc
+            comfyuiPatches
             gpuSupport
             ;
           extraPythonPackages = ps: extraPythonPackages ps ++ packages ps;
+        }).default;
+      withComfyuiSrc =
+        arg:
+        let
+          isSpec = builtins.isAttrs arg && !(arg ? outPath) && arg ? src;
+        in
+        (import ./packages.nix {
+          inherit
+            pkgs
+            lib
+            versions
+            pythonOverrides
+            gpuSupport
+            extraPythonPackages
+            ;
+          comfyuiSrc = if isSpec then arg.src else arg;
+          comfyuiPatches = if isSpec then arg.patches or comfyuiPatches else comfyuiPatches;
         }).default;
     };
     meta = {
@@ -507,10 +529,10 @@ in
   vendoredPackages = vendored;
   inherit
     pythonRuntime
-    comfyuiSrc
     modelDownloaderDir
     frontendRoot
     ;
+  comfyuiSrc = patchedComfyuiSrc;
 }
 // lib.mapAttrs (_: cfg: mkDocker cfg.tag (removeAttrs cfg [ "tag" ])) dockerVariants
 // lib.mapAttrs' (

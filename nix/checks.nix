@@ -289,6 +289,35 @@ in
   nixos-module-read-only-pkgs =
     assert lib.hasPrefix packages.default.outPath readOnlyPkgsExecStart;
     pkgs.runCommand "nixos-module-read-only-pkgs" { } "touch $out";
+  comfyui-src-override =
+    let
+      fakeSrc = pkgs.writeTextDir "main.py" "print('fork')\n";
+      overridden = packages.default.withComfyuiSrc {
+        src = fakeSrc;
+        patches = [ ];
+      };
+      overriddenDefaultPatches = packages.default.withComfyuiSrc fakeSrc;
+      composedA = overridden.withExtraPythonPackages (ps: [ ps.bcrypt ]);
+      composedB = (packages.default.withExtraPythonPackages (ps: [ ps.bcrypt ])).withComfyuiSrc {
+        src = fakeSrc;
+        patches = [ ];
+      };
+      backendsPreserved = lib.all (
+        { package, ... }:
+        (package.withComfyuiSrc {
+          src = fakeSrc;
+          patches = [ ];
+        }).pythonRuntime.outPath == package.pythonRuntime.outPath
+      ) backendSpecs;
+    in
+    assert overridden.comfyuiSrc == fakeSrc;
+    assert overriddenDefaultPatches.comfyuiSrc != fakeSrc;
+    assert overriddenDefaultPatches.comfyuiSrc != packages.default.comfyuiSrc;
+    assert backendsPreserved;
+    assert composedA.comfyuiSrc == fakeSrc;
+    assert composedB.comfyuiSrc == fakeSrc;
+    assert composedA.outPath == composedB.outPath;
+    pkgs.runCommand "comfyui-src-override" { } "touch $out";
 
   pytest = mkSrcCheck "pytest" [ (pkgs.python3.withPackages (ps: [ ps.pytest ])) ] ''
     PYTHONPATH=src/custom_nodes/model_downloader pytest src/custom_nodes/model_downloader/test_model_downloader.py -v

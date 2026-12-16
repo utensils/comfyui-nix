@@ -35,7 +35,8 @@ jobs:
             .#checks.x86_64-linux.pytest \
             .#checks.x86_64-linux.wheel-pins \
             .#checks.x86_64-linux.nixos-module-namespace \
-            .#checks.x86_64-linux.nixos-module-read-only-pkgs
+            .#checks.x86_64-linux.nixos-module-read-only-pkgs \
+            .#checks.x86_64-linux.comfyui-src-override
 
   backend:
     needs: lint

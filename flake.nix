@@ -17,6 +17,10 @@
   inputs = {
     nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
     flake-parts.url = "github:hercules-ci/flake-parts";
+    comfyui = {
+      url = "github:Comfy-Org/ComfyUI/v0.49.0";
+      flake = false;
+    };
   };
 
   outputs =
@@ -24,6 +28,7 @@
       self,
       nixpkgs,
       flake-parts,
+      comfyui,
     }:
     let
       versions = import ./nix/versions.nix;
@@ -71,6 +76,7 @@
               pkgs = p;
               lib = p.lib;
               inherit versions gpuSupport;
+              comfyuiSrc = comfyui;
               pythonOverrides = pythonOverridesFor p gpuSupport rocmChannel;
             };
 

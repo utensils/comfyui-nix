@@ -47,7 +47,7 @@ in
       ''
         LATEST=$(curl -fsSL https://api.github.com/repos/Comfy-Org/ComfyUI/releases/latest | jq -r '.tag_name')
         echo "Latest ComfyUI release: $LATEST"
-        echo "Update nix/versions.nix (comfyui.version = \"''${LATEST#v}\") and run ./scripts/update-template-inputs.sh"
+        echo "Update inputs.comfyui.url in flake.nix, run 'nix flake lock --update-input comfyui', update nix/versions.nix (comfyui.version = \"''${LATEST#v}\"), and run ./scripts/update-template-inputs.sh"
       ''
       [
         pkgs.curl
