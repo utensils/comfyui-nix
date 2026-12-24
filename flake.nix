@@ -18,7 +18,7 @@
     nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
     flake-parts.url = "github:hercules-ci/flake-parts";
     comfyui = {
-      url = "github:Comfy-Org/ComfyUI/v0.49.0";
+      url = "github:Comfy-Org/ComfyUI/v0.50.0";
       flake = false;
     };
   };

@@ -79,6 +79,7 @@ let
 
   pipConstraints = pkgs.writeText "pip-constraints.txt" ''
     transformers>=4.50.3
+    tokenizers>=0.22.2
     torch>=2.0.0
     torchvision>=0.15.0
     numpy>=1.25.0
