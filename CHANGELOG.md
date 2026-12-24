@@ -108,6 +108,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   ([#91](https://github.com/utensils/comfyui-nix/issues/91))
 
 ### Changed
+- Updated ComfyUI to upstream `v0.50.0` (from `v0.49.0`). Updated its pinned
+  dependencies: frontend `1.61.21` -> `1.62.3`, workflow templates `0.11.135`
+  -> `0.11.145` (core `0.3.425` -> `0.3.433`, JSON `0.1.160` -> `0.1.168`,
+  media assets 03 `0.1.16` -> `0.1.20`, and the new media assets 04 `0.1.2`),
+  embedded docs `0.5.20` -> `0.5.21`, ComfyUI-Manager `4.6` -> `4.7`,
+  comfy-kitchen `0.2.44` -> `0.2.45`, and added `tokenizers>=0.22.2` to pip
+  constraints.
 - Updated ComfyUI to upstream `v0.49.0` (from `v0.48.0`). Updated its pinned
   dependencies: frontend `1.61.13` -> `1.61.21`, workflow templates `0.11.130`
   -> `0.11.135` (core `0.3.420` -> `0.3.425`, JSON `0.1.155` -> `0.1.160`,

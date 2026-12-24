@@ -29,8 +29,8 @@ in
 {
   # ComfyUI source rev/hash are pinned by the `comfyui` flake input in flake.nix / flake.lock.
   comfyui = {
-    version = "0.49.0";
-    releaseDate = "2026-12-15T01:20:26Z";
+    version = "0.50.0";
+    releaseDate = "2026-12-23T23:44:35Z";
   };
 
   vendored = {
@@ -39,21 +39,21 @@ in
         "74/31/411ea965835534c43d4b98d451968354876e0e867ea1fd42669e4cca0732/spandrel-0.4.2-py3-none-any.whl"
         "sha256-bJPj7L6w5Uj9LfRaYFRys0wWFCh8VrUbszze965SNbU=";
     frontendPackage =
-      pypi "1.61.21"
-        "6b/86/f9d88c4b94415b391f142571ed960ee48ac16fecce476542e84df16ab9c3/comfyui_frontend_package-1.61.21-py3-none-any.whl"
-        "sha256-H12l4Y5HhvsJr0U+qSJJgXRJQ4NOuKtCKB7n34H8zSw=";
+      pypi "1.62.3"
+        "47/6f/afcfd212e34b6c5aa2399763e4bbc3558aa2f4dba35de86583c6c92fcfae/comfyui_frontend_package-1.62.3-py3-none-any.whl"
+        "sha256-Dydbmzvr7jOcC0P49Pqh+X7H1UY3DpGgjlpLTMeCaks=";
     workflowTemplates =
-      pypi "0.11.135"
-        "2c/da/a354e5e72efe267f536ab3b1b2a7f2032fea30b182d60e2d30297fff2323/comfyui_workflow_templates-0.11.135-py3-none-any.whl"
-        "sha256-HHGmfdVdz+VYy/pAQkNiFZWdNYxDK1U/pvQrLUM+eGE=";
+      pypi "0.11.145"
+        "5a/ad/1616488249a73826aa7bba512458a599bbcbbbc786e39a9d82a7e78befeb/comfyui_workflow_templates-0.11.145-py3-none-any.whl"
+        "sha256-NmNmAjyMMHorlbrn16VZrIqny3XwwpU7HxCi1KMdJIw=";
     workflowTemplatesCore =
-      pypi "0.3.425"
-        "1d/ac/17a731edfd2b723b5006bb4cc2700d24421c31e9a4a35f6671527c16d105/comfyui_workflow_templates_core-0.3.425-py3-none-any.whl"
-        "sha256-yyon6taplcSe0q9woTn5Y3owtn1C04En1wYuMROFgTc=";
+      pypi "0.3.433"
+        "cb/78/40657e80eee2da7c8e6175e6a89406cae91750741ef942e0a3f1043f4b8e/comfyui_workflow_templates_core-0.3.433-py3-none-any.whl"
+        "sha256-O9bYo6iLKuuP0shg3NUpH9ukU5+TbuToYYz0QasXepg=";
     workflowTemplatesJson =
-      pypi "0.1.160"
-        "f8/0f/69f85bfc111debc07e4c1609b2c77f9efe7d07365cadb0541c4107283cae/comfyui_workflow_templates_json-0.1.160-py3-none-any.whl"
-        "sha256-fX9xeAvG5oZS5Gs66Ua5bEl+VUKknBIne8my4d2Bfgs=";
+      pypi "0.1.168"
+        "3b/de/45dcabd50cfe57fc1ccff98583385f2c1d800c632f399b834a99758ef875/comfyui_workflow_templates_json-0.1.168-py3-none-any.whl"
+        "sha256-EaBjCDaTG4SQOubMZwv8sIte6GV2XklydGGYqrnrTQY=";
     workflowTemplatesMediaApi =
       pypi "0.3.84"
         "35/47/e4c723615b396f75893049af38a4b53bcb0e8944418819bb0e0d72f342e8/comfyui_workflow_templates_media_api-0.3.84-py3-none-any.whl"
@@ -79,17 +79,21 @@ in
         "7c/da/c18abf0dfe84a295395b394fbf5d022a0a6ecb6509405162b38688353337/comfyui_workflow_templates_media_assets_02-0.1.36-py3-none-any.whl"
         "sha256-LdrN124q3sNcClw7SqAJ6Ce9aJKy8+imHSjiqYdPCMg=";
     workflowTemplatesMediaAssets03 =
-      pypi "0.1.16"
-        "80/3f/87b4dbecba1cb472eef96bbec61964842ae67b1be997ab9457668edd2ec0/comfyui_workflow_templates_media_assets_03-0.1.16-py3-none-any.whl"
-        "sha256-5zZBHkc8V0bw8r4Ra1gsYGPVjf91ysFzd3ro3faTYMY=";
+      pypi "0.1.20"
+        "28/b4/6fe75a187fe3ecc2055f9037a3a1ac780655d4402b421eb9a8a0156506bf/comfyui_workflow_templates_media_assets_03-0.1.20-py3-none-any.whl"
+        "sha256-LY9SBskkNDy7ECaVeN3u0UiTo6NovMgGv+6pr+SO/ek=";
+    workflowTemplatesMediaAssets04 =
+      pypi "0.1.2"
+        "5a/a9/45eeb37d141ac5309099d0b67f3d65172e87071e4a177e79694c3d35dbaa/comfyui_workflow_templates_media_assets_04-0.1.2-py3-none-any.whl"
+        "sha256-/KVnVJ1CwgZnYbuzNuzyMDU3/hei5MQus52WC5VWF/U=";
     embeddedDocs =
-      pypi "0.5.20"
-        "34/f4/a02982f526e0bda0ac595370623b328a1c9b8273175ab78dfa749a1f1f5e/comfyui_embedded_docs-0.5.20-py3-none-any.whl"
-        "sha256-sfvLhBRIdK62klP10OLi1aoV+ZnGgI9a570MEdLHBDY=";
+      pypi "0.5.21"
+        "d3/cf/75e9694b2193c520a04bad832f98e21768bafc95a0a008cb17e7046cd077/comfyui_embedded_docs-0.5.21-py3-none-any.whl"
+        "sha256-T7RLRkMD6qODDIplVqw8pMzEMUPHE5lEK+hSnIkks3Q=";
     manager =
-      pypi "4.6"
-        "26/ee/75cec8a98abb2dbe8d45743506d0778e0e0adaec18c680f7f0e331040524/comfyui_manager-4.6-py3-none-any.whl"
-        "sha256-cI9IsS4Jsm6kNROQEHiIXj+xP1Xh+XLJ7BUQ852nD4A=";
+      pypi "4.7"
+        "3c/3d/94bf70846d3087df7346450c50a703017c69f036320ecf5e945bcda101a9/comfyui_manager-4.7-py3-none-any.whl"
+        "sha256-YDpGJnRjvTVrZbRmZNGdy7FX7P/CM36CFO2ivLfpKaU=";
     sageattention =
       pypi "1.0.6"
         "53/06/f7b47adb766bcb38b3f88763374a3e8dffea05ee9b556bc24dbcbd60fd29/sageattention-1.0.6-py3-none-any.whl"
@@ -111,10 +115,10 @@ in
 
     # Platform wheels with native libs (issue #66); `any` is macOS fallback.
     comfyKitchen = {
-      version = "0.2.44";
-      any = pypiPlatform "72/10/33a338ffa9b6403f3cadff7840b87f444dfdac8fadd381513be7d750eef4/comfy_kitchen-0.2.44-py3-none-any.whl" "sha256-WtxC770ofYAJzJBGemPWoKs1lVS3yPX4J06VsGbemCA=";
-      linuxX86_64 = pypiPlatform "5d/57/aac799a68e0943af503aa544905a340081192e6d8620e6e1f2662559d181/comfy_kitchen-0.2.44-cp312-abi3-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl" "sha256-E+oLIlUn/3HownfIVS9vFPADY2Ptj1hU49GcAzWeURU=";
-      linuxAarch64 = pypiPlatform "ef/ba/0b28fcc2ff93f918772263128ecc6e0b52a2f342a57aa0c75c006e6bb0db/comfy_kitchen-0.2.44-cp312-abi3-manylinux_2_26_aarch64.manylinux_2_28_aarch64.whl" "sha256-jMlIM2jaSLZCU8OWm8yoIe3YR0wiBlBOcXRVPJbhHnE=";
+      version = "0.2.45";
+      any = pypiPlatform "a1/75/85c7892fc46df861413b2abee709a58b3df9be2a7acf56ce588c0d619c4c/comfy_kitchen-0.2.45-py3-none-any.whl" "sha256-taQh96vZmzqt+8TC9axHOSsrZW/haZ6Q+uhiIz2he/E=";
+      linuxX86_64 = pypiPlatform "b2/da/8a9948ca4fe3f9307e8cd3bd71f8aec6a85ac301d49f3aae3af5e7dbfc4b/comfy_kitchen-0.2.45-cp312-abi3-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl" "sha256-QIDxfXrDY5gRlOINyTwO9BqI6UFJzO8ywAKxyGA+Ty4=";
+      linuxAarch64 = pypiPlatform "0c/ec/1c624b4c90db4920cefec15fe9c06ba55093012d23b6455013f3f74f29ec/comfy_kitchen-0.2.45-cp312-abi3-manylinux_2_26_aarch64.manylinux_2_28_aarch64.whl" "sha256-cGcL/OQgST5EfknFbDk7oxeD4WpiPNuFh7Xlq9TILAM=";
     };
     comfyAngle = {
       version = "0.1.1";

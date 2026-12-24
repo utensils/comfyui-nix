@@ -60,6 +60,7 @@ let
     comfyui-workflow-templates-media-assets-01 = "workflowTemplatesMediaAssets01";
     comfyui-workflow-templates-media-assets-02 = "workflowTemplatesMediaAssets02";
     comfyui-workflow-templates-media-assets-03 = "workflowTemplatesMediaAssets03";
+    comfyui-workflow-templates-media-assets-04 = "workflowTemplatesMediaAssets04";
   };
 
   angleWheel =
