@@ -21,8 +21,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Tighter systemd sandboxing in `nix/modules/comfyui.nix` (`CapabilityBoundingSet`,
   `ProtectClock`, `ProtectHostname`, `ProtectKernelLogs`,
   `RestrictAddressFamilies` including `AF_NETLINK`, `SystemCallArchitectures`,
-  `RemoveIPC` for the dedicated `comfyui` user, and `ProtectHome = "tmpfs"` +
-  `BindPaths` for `/home/` dataDirs under the dedicated `comfyui` user).
+  `StateDirectoryMode = "0750"`, `RemoveIPC` for the dedicated `comfyui:comfyui`
+  user/group, and `ProtectHome = "tmpfs"` + `BindPaths` for `/home/`, `/root`,
+  or `/run/user` dataDirs under the dedicated `comfyui` user).
 - Incremental, parallel prefetching in `scripts/update-template-inputs.sh`
   (reusing hashes for unchanged git blob OIDs via blobless partial fetch and
   prefetching only new/changed files in parallel; pass `--full` for a full

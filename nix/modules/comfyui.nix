@@ -38,9 +38,16 @@ let
   attentionFlags = lib.splitString " " "--use-split-cross-attention --use-quad-cross-attention --use-pytorch-cross-attention --use-sage-attention --use-flash-attention";
   hasAttentionFlag = lib.any (arg: lib.elem arg attentionFlags) cfg.extraArgs;
 
+  listenAddrType = t.strMatching "[^-[:space:]][^[:space:]]*";
+  listenArg =
+    if lib.isList cfg.listenAddress then
+      lib.concatStringsSep "," (lib.unique cfg.listenAddress)
+    else
+      cfg.listenAddress;
+
   args = [
     "--listen"
-    (lib.concatStringsSep "," cfg.listenAddress)
+    listenArg
     "--port"
     (toString cfg.port)
     "--base-directory"
@@ -52,10 +59,16 @@ let
   ) "--use-pytorch-cross-attention"
   ++ cfg.extraArgs;
 
-  isHomeDataDir = lib.hasPrefix "/home/" cfg.dataDir;
+  isHomeDataDir = lib.any (p: cfg.dataDir == p || lib.hasPrefix "${p}/" cfg.dataDir) [
+    "/home"
+    "/root"
+    "/run/user"
+  ];
   useHomeTmpfs = isHomeDataDir && cfg.user == "comfyui";
 
-  modelNameType = t.addCheck (t.strMatching "[^/\n\r]+") (n: n != "." && n != "..");
+  modelNameType = t.addCheck (t.strMatching "[^/\n\r]+") (
+    n: n != "." && n != ".." && lib.strings.trim n != ""
+  );
   modelEntries = lib.concatMap (
     m:
     let
@@ -107,28 +120,29 @@ let
   '';
 
   modelsPreStart = ''
+    # shellcheck disable=SC2016
     MODELS_STATE=${lib.escapeShellArg "${cfg.dataDir}/models/.comfy-declarative-models"}
     if [[ -f "$MODELS_STATE" ]]; then
-      while IFS= read -r rel_path; do
+      while IFS= read -r rel_path || [[ -n "$rel_path" ]]; do
         [[ -z "$rel_path" ]] && continue
         target=${lib.escapeShellArg "${cfg.dataDir}/models"}/"$rel_path"
-        if [[ -L "$target" && "$(readlink "$target" || true)" == ${lib.escapeShellArg builtins.storeDir}/* ]]; then
-          rm -f "$target"
+        if [[ -L "$target" && "$(readlink -- "$target" || true)" == ${lib.escapeShellArg builtins.storeDir}/* ]]; then
+          rm -f -- "$target"
         fi
       done < "$MODELS_STATE"
-      rm -f "$MODELS_STATE"
+      rm -f -- "$MODELS_STATE"
     fi
     ${lib.optionalString (modelEntries != [ ]) ''
-      mkdir -p ${lib.escapeShellArg "${cfg.dataDir}/models"}
+      mkdir -p -- ${lib.escapeShellArg "${cfg.dataDir}/models"}
       : > "$MODELS_STATE"
       ${lib.concatMapStringsSep "\n" (e: ''
-        mkdir -p ${lib.escapeShellArg "${cfg.dataDir}/models/${e.dir}"}
+        mkdir -p -- ${lib.escapeShellArg "${cfg.dataDir}/models/${e.dir}"}
         target=${lib.escapeShellArg "${cfg.dataDir}/models/${e.relPath}"}
         if [[ ! -e "$target" && ! -L "$target" ]]; then
-          ln -s ${lib.escapeShellArg "${e.drv}"} "$target"
+          ln -s -- ${lib.escapeShellArg "${e.drv}"} "$target"
           printf '%s\n' ${lib.escapeShellArg e.relPath} >> "$MODELS_STATE"
-        elif [[ -L "$target" && "$(readlink "$target" || true)" == ${lib.escapeShellArg builtins.storeDir}/* ]]; then
-          ln -sfn ${lib.escapeShellArg "${e.drv}"} "$target"
+        elif [[ -L "$target" && "$(readlink -- "$target" || true)" == ${lib.escapeShellArg builtins.storeDir}/* ]]; then
+          ln -sfn -- ${lib.escapeShellArg "${e.drv}"} "$target"
           printf '%s\n' ${lib.escapeShellArg e.relPath} >> "$MODELS_STATE"
         else
           echo "Warning: $target exists and is not a Nix store symlink; skipping declarative model" >&2
@@ -192,7 +206,7 @@ in
     };
     port = opt t.port 8188 "Port for ComfyUI to listen on.";
     listenAddress = lib.mkOption {
-      type = t.coercedTo t.str lib.singleton (t.nonEmptyListOf t.str);
+      type = t.either listenAddrType (t.nonEmptyListOf listenAddrType);
       default = "127.0.0.1";
       example = [
         "127.0.0.1"
@@ -238,8 +252,8 @@ in
               description = "SRI hash (`sha256-...`) of the model file.";
             };
             installPaths = lib.mkOption {
-              type = t.coercedTo (t.strMatching "[A-Za-z0-9_-]+") lib.singleton (
-                t.nonEmptyListOf (t.strMatching "[A-Za-z0-9_-]+")
+              type = t.coercedTo (t.strMatching "[A-Za-z0-9_][A-Za-z0-9_-]*") lib.singleton (
+                t.nonEmptyListOf (t.strMatching "[A-Za-z0-9_][A-Za-z0-9_-]*")
               );
               description = "Subdirectory name (or list of names) below `models/`, such as `\"checkpoints\"` or `[ \"loras\" ]`.";
             };
@@ -313,7 +327,7 @@ in
           ExecStart = execStart;
           Restart = "on-failure";
           RestartSec = 5;
-          CapabilityBoundingSet = [ "" ];
+          CapabilityBoundingSet = lib.mkDefault "";
           NoNewPrivileges = true;
           PrivateDevices = false;
           PrivateTmp = true;
@@ -325,7 +339,7 @@ in
           ProtectKernelModules = true;
           ProtectKernelTunables = true;
           ProtectSystem = "strict";
-          RemoveIPC = cfg.user == "comfyui";
+          RemoveIPC = lib.mkDefault (cfg.user == "comfyui" && cfg.group == "comfyui");
           RestrictAddressFamilies = [
             "AF_INET"
             "AF_INET6"
@@ -344,7 +358,10 @@ in
           ];
         }
         (lib.optionalAttrs useHomeTmpfs { BindPaths = [ cfg.dataDir ]; })
-        (lib.optionalAttrs (cfg.dataDir == "/var/lib/comfyui") { StateDirectory = "comfyui"; })
+        (lib.optionalAttrs (cfg.dataDir == "/var/lib/comfyui") {
+          StateDirectory = "comfyui";
+          StateDirectoryMode = "0750";
+        })
       ];
     };
 

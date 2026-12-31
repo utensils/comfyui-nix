@@ -452,7 +452,7 @@ nix profile add github:utensils/comfyui-nix#xpu
 | `cudaCapabilities` | `null`           | Optional CUDA compute capability list            |
 | `enableManager` | `false`              | Enable the built-in ComfyUI Manager              |
 | `port`          | `8188`               | Port for the web interface                       |
-| `listenAddress` | `"127.0.0.1"`        | Listen address or list (e.g. `"0.0.0.0"`, `["127.0.0.1" "::1"]`) |
+| `listenAddress` | `"127.0.0.1"`        | Listen address or list (e.g. `"0.0.0.0"`, `[ "127.0.0.1" "::1" ]`) |
 | `dataDir`       | `"/var/lib/comfyui"` | Data directory for models, outputs, custom nodes |
 | `user`          | `"comfyui"`          | User account to run ComfyUI under                |
 | `group`         | `"comfyui"`          | Group to run ComfyUI under                       |
@@ -491,7 +491,7 @@ services.comfyui = {
 
 ### Declarative Models
 
-Pin and symlink model files declaratively with `services.comfyui.models` (stale `/nix/store` links are cleaned automatically on restart without touching manually placed models):
+Pin and symlink model files declaratively with `services.comfyui.models` (stale `/nix/store` links are cleaned automatically on restart without touching manually placed models; note that fetched files live in the world-readable `/nix/store`, so avoid embedding private tokens in `url`):
 
 ```nix
 services.comfyui = {
