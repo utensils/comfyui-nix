@@ -289,6 +289,122 @@ in
   nixos-module-read-only-pkgs =
     assert lib.hasPrefix packages.default.outPath readOnlyPkgsExecStart;
     pkgs.runCommand "nixos-module-read-only-pkgs" { } "touch $out";
+  nixos-module-hardening-and-models =
+    let
+      defaultSys = evalModule { };
+      defaultSvc = defaultSys.config.systemd.services.comfyui.serviceConfig;
+      homeComfySys = evalModule { dataDir = "/home/comfyui/data"; };
+      homeComfySvc = homeComfySys.config.systemd.services.comfyui.serviceConfig;
+      homeUserSys = evalModule {
+        user = "alice";
+        group = "users";
+        dataDir = "/home/alice/ai";
+      };
+      homeUserSvc = homeUserSys.config.systemd.services.comfyui.serviceConfig;
+      dualListenSys = evalModule {
+        listenAddress = [
+          "127.0.0.1"
+          "::1"
+        ];
+      };
+      strListenSys = evalModule { listenAddress = "0.0.0.0"; };
+      modelsSys = evalModule {
+        models = [
+          {
+            name = "My Model (v1).safetensors";
+            url = "https://example.invalid/model.safetensors";
+            hash = "sha256-AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=";
+            installPaths = [
+              "checkpoints"
+              "loras"
+            ];
+          }
+          {
+            name = "upscaler.pth";
+            url = "https://example.invalid/upscaler.pth";
+            hash = "sha256-BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB=";
+            installPaths = "upscale_models";
+          }
+        ];
+      };
+      dupModelsSys = evalModule {
+        models = [
+          {
+            name = "same.safetensors";
+            url = "https://example.invalid/a.safetensors";
+            hash = "sha256-AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=";
+            installPaths = "checkpoints";
+          }
+          {
+            name = "same.safetensors";
+            url = "https://example.invalid/b.safetensors";
+            hash = "sha256-BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB=";
+            installPaths = [ "checkpoints" ];
+          }
+        ];
+      };
+      badModelNameEval = builtins.tryEval (
+        builtins.seq
+          (evalModule {
+            models = [
+              {
+                name = "../escape.safetensors";
+                url = "https://example.invalid/x.safetensors";
+                hash = "sha256-AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=";
+                installPaths = "checkpoints";
+              }
+            ];
+          }).config.systemd.services.comfyui.preStart
+          true
+      );
+      modelsPreStartFile = pkgs.writeText "comfyui-models-prestart.sh" (
+        builtins.unsafeDiscardStringContext modelsSys.config.systemd.services.comfyui.preStart
+      );
+    in
+    assert defaultSvc.ProtectHome == true;
+    assert defaultSvc.RemoveIPC == true;
+    assert defaultSvc.CapabilityBoundingSet == [ "" ];
+    assert defaultSvc.SystemCallArchitectures == "native";
+    assert lib.elem "AF_NETLINK" defaultSvc.RestrictAddressFamilies;
+    assert homeComfySvc.ProtectHome == "tmpfs";
+    assert homeComfySvc.BindPaths == [ "/home/comfyui/data" ];
+    assert homeComfySvc.RemoveIPC == true;
+    assert homeUserSvc.ProtectHome == false;
+    assert homeUserSvc.RemoveIPC == false;
+    assert !(homeUserSvc ? BindPaths);
+    assert lib.hasInfix "--listen 127.0.0.1" defaultSvc.ExecStart;
+    assert lib.hasInfix "--listen 0.0.0.0"
+      strListenSys.config.systemd.services.comfyui.serviceConfig.ExecStart;
+    assert lib.hasInfix "--listen 127.0.0.1,::1"
+      dualListenSys.config.systemd.services.comfyui.serviceConfig.ExecStart;
+    assert lib.any (
+      a: !a.assertion && lib.hasInfix "duplicate target path" a.message
+    ) dupModelsSys.config.assertions;
+    assert !badModelNameEval.success;
+    pkgs.runCommand "nixos-module-hardening-and-models" { nativeBuildInputs = [ pkgs.bash ]; } ''
+      bash -n ${modelsPreStartFile}
+      grep -q 'My Model (v1).safetensors' ${modelsPreStartFile}
+      grep -q 'upscale_models/upscaler.pth' ${modelsPreStartFile}
+      touch $out
+    '';
+  comfyui-smoke-test =
+    pkgs.runCommand "comfyui-smoke-test"
+      {
+        nativeBuildInputs = [
+          packages.default
+          pythonRuntime
+        ];
+      }
+      ''
+        tmp=$(mktemp -d)
+        HOME="$tmp" ${pythonRuntime}/bin/pip install --dry-run --no-index --no-build-isolation \
+          -r ${packages.default.comfyuiSrc}/requirements.txt \
+          -r ${packages.default.comfyuiSrc}/manager_requirements.txt
+        base="$tmp/base"
+        HOME="$base" COMFY_SKIP_TEMPLATE_INPUTS=1 COMFY_SKIP_BUNDLED_NODES=1 \
+          ${packages.default}/bin/comfy-ui --base-directory "$base" --cpu --quick-test-for-ci
+        touch $out
+      '';
   comfyui-src-override =
     let
       fakeSrc = pkgs.writeTextDir "main.py" "print('fork')\n";
