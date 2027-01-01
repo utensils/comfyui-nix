@@ -36,6 +36,7 @@ jobs:
             .#checks.x86_64-linux.wheel-pins \
             .#checks.x86_64-linux.nixos-module-namespace \
             .#checks.x86_64-linux.nixos-module-read-only-pkgs \
+            .#checks.x86_64-linux.nixos-module-hardening-and-models \
             .#checks.x86_64-linux.comfyui-src-override
 
   backend:
@@ -57,6 +58,7 @@ jobs:
               extra-python-packages-runtime
               venv-precedence
               comfy-extras-imports
+              comfyui-smoke-test
               package
           - variant: cuda
             docker: dockerImageCuda

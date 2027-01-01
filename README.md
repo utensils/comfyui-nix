@@ -452,7 +452,7 @@ nix profile add github:utensils/comfyui-nix#xpu
 | `cudaCapabilities` | `null`           | Optional CUDA compute capability list            |
 | `enableManager` | `false`              | Enable the built-in ComfyUI Manager              |
 | `port`          | `8188`               | Port for the web interface                       |
-| `listenAddress` | `"127.0.0.1"`        | Listen address (`"0.0.0.0"` for network access)  |
+| `listenAddress` | `"127.0.0.1"`        | Listen address or list (e.g. `"0.0.0.0"`, `[ "127.0.0.1" "::1" ]`) |
 | `dataDir`       | `"/var/lib/comfyui"` | Data directory for models, outputs, custom nodes |
 | `user`          | `"comfyui"`          | User account to run ComfyUI under                |
 | `group`         | `"comfyui"`          | Group to run ComfyUI under                       |
@@ -462,6 +462,7 @@ nix profile add github:utensils/comfyui-nix#xpu
 | `environment`   | `{}`                 | Environment variables for the service            |
 | `extraPythonPackages` | `null`          | Extra declarative Python dependencies             |
 | `customNodes`   | `{}`                 | Declarative custom nodes (see below)             |
+| `models`        | `[]`                 | Declarative pinned model files (see below)       |
 | `bundledCustomNodes` | `true`          | Link the bundled custom nodes into `custom_nodes/` |
 | `bundledTemplateInputs` | `true`       | Copy bundled workflow template inputs into `input/` (uses reflinks when supported) |
 | `requiresMounts`| `[]`                 | Mount units to wait for before starting          |
@@ -469,7 +470,7 @@ nix profile add github:utensils/comfyui-nix#xpu
 `cudaCapabilities` maps to `nixpkgs.config.cudaCapabilities`, so setting it will
 apply to other CUDA packages in the system configuration as well.
 
-**Note:** When `dataDir` is under `/home/`, `ProtectHome` is automatically disabled to allow access.
+**Note:** When `dataDir` is under `/home/`, the dedicated `comfyui` user uses `ProtectHome = "tmpfs"` with `BindPaths = [ dataDir ]`, while custom users disable `ProtectHome` to preserve their `$HOME`.
 
 ### Using a Home Directory
 
@@ -485,6 +486,24 @@ services.comfyui = {
   createUser = false;  # Use existing user
   # If dataDir is on a separate mount (NFS, ZFS dataset, etc.):
   # requiresMounts = [ "home-myuser-comfyui\\x2ddata.mount" ];
+};
+```
+
+### Declarative Models
+
+Pin and symlink model files declaratively with `services.comfyui.models` (stale `/nix/store` links are cleaned automatically on restart without touching manually placed models; note that fetched files live in the world-readable `/nix/store`, so avoid embedding private tokens in `url`):
+
+```nix
+services.comfyui = {
+  enable = true;
+  models = [
+    {
+      name = "RealESRGAN_x4plus_anime_6B.pth";
+      url = "https://github.com/xinntao/Real-ESRGAN/releases/download/v0.2.2.4/RealESRGAN_x4plus_anime_6B.pth";
+      hash = "sha256-+HLYN9PJDtLgUie+1xGvVnGm/RyffX6RyRGmHxVemdo=";
+      installPaths = "upscale_models"; # or a list, e.g. [ "upscale_models" ]
+    }
+  ];
 };
 ```
 

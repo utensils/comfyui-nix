@@ -38,9 +38,16 @@ let
   attentionFlags = lib.splitString " " "--use-split-cross-attention --use-quad-cross-attention --use-pytorch-cross-attention --use-sage-attention --use-flash-attention";
   hasAttentionFlag = lib.any (arg: lib.elem arg attentionFlags) cfg.extraArgs;
 
+  listenAddrType = t.strMatching "[^-[:space:]][^[:space:]]*";
+  listenArg =
+    if lib.isList cfg.listenAddress then
+      lib.concatStringsSep "," (lib.unique cfg.listenAddress)
+    else
+      cfg.listenAddress;
+
   args = [
     "--listen"
-    cfg.listenAddress
+    listenArg
     "--port"
     (toString cfg.port)
     "--base-directory"
@@ -51,6 +58,37 @@ let
     useRocm && cfg.rocmUsePyTorchAttention && !hasAttentionFlag
   ) "--use-pytorch-cross-attention"
   ++ cfg.extraArgs;
+
+  isHomeDataDir = lib.any (p: cfg.dataDir == p || lib.hasPrefix "${p}/" cfg.dataDir) [
+    "/home"
+    "/root"
+    "/run/user"
+  ];
+  useHomeTmpfs = isHomeDataDir && cfg.user == "comfyui";
+
+  modelNameType = t.addCheck (t.strMatching "[^/\n\r]+") (
+    n: n != "." && n != ".." && lib.strings.trim n != ""
+  );
+  modelEntries = lib.concatMap (
+    m:
+    let
+      drv = pkgs.fetchurl {
+        name = lib.strings.sanitizeDerivationName m.name;
+        inherit (m) url hash;
+      };
+    in
+    map (p: {
+      relPath = "${p}/${m.name}";
+      dir = p;
+      inherit drv;
+    }) m.installPaths
+  ) cfg.models;
+  modelRelPaths = map (e: e.relPath) modelEntries;
+  duplicateModelPaths = lib.attrNames (
+    lib.filterAttrs (_: count: count > 1) (
+      lib.foldl' (acc: p: acc // { ${p} = (acc.${p} or 0) + 1; }) { } modelRelPaths
+    )
+  );
 
   env =
     lib.optionalAttrs (!cfg.bundledCustomNodes) { COMFY_SKIP_BUNDLED_NODES = "1"; }
@@ -80,6 +118,45 @@ let
       ) cfg.customNodes
     )}
   '';
+
+  modelsPreStart = ''
+    # shellcheck disable=SC2016
+    MODELS_STATE=${lib.escapeShellArg "${cfg.dataDir}/models/.comfy-declarative-models"}
+    if [[ -f "$MODELS_STATE" ]]; then
+      while IFS= read -r rel_path || [[ -n "$rel_path" ]]; do
+        [[ -z "$rel_path" ]] && continue
+        target=${lib.escapeShellArg "${cfg.dataDir}/models"}/"$rel_path"
+        if [[ -L "$target" && "$(readlink -- "$target" || true)" == ${lib.escapeShellArg builtins.storeDir}/* ]]; then
+          rm -f -- "$target"
+        fi
+      done < "$MODELS_STATE"
+      rm -f -- "$MODELS_STATE"
+    fi
+    ${lib.optionalString (modelEntries != [ ]) ''
+      mkdir -p -- ${lib.escapeShellArg "${cfg.dataDir}/models"}
+      : > "$MODELS_STATE"
+      ${lib.concatMapStringsSep "\n" (e: ''
+        mkdir -p -- ${lib.escapeShellArg "${cfg.dataDir}/models/${e.dir}"}
+        target=${lib.escapeShellArg "${cfg.dataDir}/models/${e.relPath}"}
+        if [[ ! -e "$target" && ! -L "$target" ]]; then
+          ln -s -- ${lib.escapeShellArg "${e.drv}"} "$target"
+          printf '%s\n' ${lib.escapeShellArg e.relPath} >> "$MODELS_STATE"
+        elif [[ -L "$target" && "$(readlink -- "$target" || true)" == ${lib.escapeShellArg builtins.storeDir}/* ]]; then
+          ln -sfn -- ${lib.escapeShellArg "${e.drv}"} "$target"
+          printf '%s\n' ${lib.escapeShellArg e.relPath} >> "$MODELS_STATE"
+        else
+          echo "Warning: $target exists and is not a Nix store symlink; skipping declarative model" >&2
+        fi
+      '') modelEntries}
+    ''}
+  '';
+
+  preStartScript = lib.concatStringsSep "\n" (
+    lib.filter (s: s != "") [
+      customNodesPreStart
+      modelsPreStart
+    ]
+  );
 in
 {
   # Take over namespace from nixpkgs' services/misc/comfyui.nix to avoid duplicate enable option.
@@ -128,7 +205,15 @@ in
       description = "ComfyUI package to run (defaults to the package matching `gpuSupport`).";
     };
     port = opt t.port 8188 "Port for ComfyUI to listen on.";
-    listenAddress = opt t.str "127.0.0.1" "Address to listen on (use `0.0.0.0` for all interfaces).";
+    listenAddress = lib.mkOption {
+      type = t.either listenAddrType (t.nonEmptyListOf listenAddrType);
+      default = "127.0.0.1";
+      example = [
+        "127.0.0.1"
+        "::1"
+      ];
+      description = "Address (or list of addresses) to listen on (e.g. `\"0.0.0.0\"` or `[ \"127.0.0.1\" \"::1\" ]`).";
+    };
     dataDir =
       opt t.str "/var/lib/comfyui"
         "Base directory for ComfyUI data (models, input, output, custom nodes).";
@@ -149,6 +234,45 @@ in
     customNodes =
       opt (t.attrsOf t.package) { }
         "Declarative custom nodes symlinked into `custom_nodes/` at service start.";
+    models = lib.mkOption {
+      type = t.listOf (
+        t.submodule {
+          options = {
+            name = lib.mkOption {
+              type = modelNameType;
+              description = "Model filename created under `models/<installPath>/<name>` (must not contain `/`).";
+            };
+            url = lib.mkOption {
+              type = t.str;
+              description = "Download URL for the model file (pinned `/resolve/<rev>/...` URLs recommended).";
+            };
+            hash = lib.mkOption {
+              type = t.str;
+              example = lib.literalExpression "lib.fakeHash";
+              description = "SRI hash (`sha256-...`) of the model file.";
+            };
+            installPaths = lib.mkOption {
+              type = t.coercedTo (t.strMatching "[A-Za-z0-9_][A-Za-z0-9_-]*") lib.singleton (
+                t.nonEmptyListOf (t.strMatching "[A-Za-z0-9_][A-Za-z0-9_-]*")
+              );
+              description = "Subdirectory name (or list of names) below `models/`, such as `\"checkpoints\"` or `[ \"loras\" ]`.";
+            };
+          };
+        }
+      );
+      default = [ ];
+      example = lib.literalExpression ''
+        [
+          {
+            name = "RealESRGAN_x4plus_anime_6B.pth";
+            url = "https://github.com/xinntao/Real-ESRGAN/releases/download/v0.2.2.4/RealESRGAN_x4plus_anime_6B.pth";
+            hash = "sha256-+HLYN9PJDtLgUie+1xGvVnGm/RyffX6RyRGmHxVemdo=";
+            installPaths = "upscale_models";
+          }
+        ]
+      '';
+      description = "Declarative model files fetched with `pkgs.fetchurl` and symlinked into `dataDir/models/<installPath>/<name>`.";
+    };
     bundledCustomNodes =
       opt t.bool true
         "Link bundled third-party custom nodes into `custom_nodes/` (`model_downloader` always stays linked).";
@@ -163,6 +287,10 @@ in
       {
         assertion = cfg.extraPythonPackages == null || cfg.package.outPath == resolvePackage.outPath;
         message = "services.comfyui.extraPythonPackages cannot be combined with a custom services.comfyui.package.";
+      }
+      {
+        assertion = duplicateModelPaths == [ ];
+        message = "services.comfyui.models has duplicate target path(s): ${lib.concatStringsSep ", " duplicateModelPaths}";
       }
     ];
 
@@ -188,7 +316,7 @@ in
       requires = cfg.requiresMounts;
       wantedBy = [ "multi-user.target" ];
       path = lib.optional useRocm pkgs.rocmPackages.rocminfo ++ lib.optional useXpu pkgs.clinfo;
-      preStart = customNodesPreStart;
+      preStart = preStartScript;
       environment = env;
       serviceConfig = lib.mkMerge [
         {
@@ -199,24 +327,41 @@ in
           ExecStart = execStart;
           Restart = "on-failure";
           RestartSec = 5;
+          CapabilityBoundingSet = lib.mkDefault "";
           NoNewPrivileges = true;
+          PrivateDevices = false;
           PrivateTmp = true;
-          ProtectSystem = "strict";
-          ProtectHome = !(lib.hasPrefix "/home/" cfg.dataDir);
-          ProtectKernelTunables = true;
-          ProtectKernelModules = true;
+          ProtectClock = true;
           ProtectControlGroups = true;
+          ProtectHome = lib.mkDefault (if useHomeTmpfs then "tmpfs" else !isHomeDataDir);
+          ProtectHostname = true;
+          ProtectKernelLogs = true;
+          ProtectKernelModules = true;
+          ProtectKernelTunables = true;
+          ProtectSystem = "strict";
+          RemoveIPC = lib.mkDefault (cfg.user == "comfyui" && cfg.group == "comfyui");
+          RestrictAddressFamilies = [
+            "AF_INET"
+            "AF_INET6"
+            "AF_UNIX"
+            "AF_NETLINK"
+          ];
           RestrictNamespaces = true;
           RestrictRealtime = true;
           RestrictSUIDSGID = true;
           LockPersonality = true;
+          SystemCallArchitectures = "native";
           ReadWritePaths = [ cfg.dataDir ];
           SupplementaryGroups = [
             "video"
             "render"
           ];
         }
-        (lib.optionalAttrs (cfg.dataDir == "/var/lib/comfyui") { StateDirectory = "comfyui"; })
+        (lib.optionalAttrs useHomeTmpfs { BindPaths = [ cfg.dataDir ]; })
+        (lib.optionalAttrs (cfg.dataDir == "/var/lib/comfyui") {
+          StateDirectory = "comfyui";
+          StateDirectoryMode = "0750";
+        })
       ];
     };
 

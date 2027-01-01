@@ -8,6 +8,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- `comfyui-smoke-test` check in `nix/checks.nix` and CI verifying offline
+  `pip install --dry-run --no-index` against `requirements.txt` and
+  `manager_requirements.txt`, plus `comfy-ui --cpu --quick-test-for-ci`.
+- Declarative `services.comfyui.models` option in the NixOS module (fetching
+  pinned models via `fetchurl`, symlinking into `models/<installPath>/<name>`,
+  validating filenames/duplicates, and tracking managed links in
+  `models/.comfy-declarative-models` so manually placed models are untouched).
+- Multi-address `services.comfyui.listenAddress` support (accepting either a
+  single string or a list such as `[ "127.0.0.1" "::1" ]`, backwards-compatible
+  with existing string configs).
+- Tighter systemd sandboxing in `nix/modules/comfyui.nix` (`CapabilityBoundingSet`,
+  `ProtectClock`, `ProtectHostname`, `ProtectKernelLogs`,
+  `RestrictAddressFamilies` including `AF_NETLINK`, `SystemCallArchitectures`,
+  `StateDirectoryMode = "0750"`, `RemoveIPC` for the dedicated `comfyui:comfyui`
+  user/group, and `ProtectHome = "tmpfs"` + `BindPaths` for `/home/`, `/root`,
+  or `/run/user` dataDirs under the dedicated `comfyui` user).
+- Incremental, parallel prefetching in `scripts/update-template-inputs.sh`
+  (reusing hashes for unchanged git blob OIDs via blobless partial fetch and
+  prefetching only new/changed files in parallel; pass `--full` for a full
+  refresh).
 - ComfyUI source is now a `comfyui` non-flake input in `flake.nix` (`flake = false`),
   allowing users to point at any ComfyUI fork, branch, or commit via
   `inputs.comfyui-nix.inputs.comfyui.follows` or `--override-input comfyui ...`

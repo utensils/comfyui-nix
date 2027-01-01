@@ -289,6 +289,33 @@ in
   nixos-module-read-only-pkgs =
     assert lib.hasPrefix packages.default.outPath readOnlyPkgsExecStart;
     pkgs.runCommand "nixos-module-read-only-pkgs" { } "touch $out";
+  comfyui-smoke-test =
+    let
+      hasKornia = p.isDarwin || (p.isLinux && p.isx86_64);
+    in
+    pkgs.runCommand "comfyui-smoke-test"
+      {
+        nativeBuildInputs = [
+          packages.default
+          pythonRuntime
+        ];
+      }
+      ''
+        tmp=$(mktemp -d)
+        reqs="${packages.default.comfyuiSrc}/requirements.txt"
+        ${lib.optionalString (!hasKornia) ''
+          grep -Ev '^[[:space:]]*kornia([[:space:]<>=!~;]|$)' "$reqs" > "$tmp/requirements.txt"
+          reqs="$tmp/requirements.txt"
+        ''}
+        HOME="$tmp" ${pythonRuntime}/bin/pip install --dry-run --no-index --no-build-isolation \
+          --disable-pip-version-check --no-cache-dir \
+          -r "$reqs" \
+          -r ${packages.default.comfyuiSrc}/manager_requirements.txt
+        base="$tmp/base"
+        HOME="$tmp" COMFY_SKIP_TEMPLATE_INPUTS=1 COMFY_SKIP_BUNDLED_NODES=1 \
+          ${packages.default}/bin/comfy-ui --base-directory "$base" --cpu --quick-test-for-ci
+        touch $out
+      '';
   comfyui-src-override =
     let
       fakeSrc = pkgs.writeTextDir "main.py" "print('fork')\n";
@@ -358,6 +385,220 @@ in
   ] "find scripts -name '*.sh' -type f -exec shellcheck {} +";
 }
 // lib.mapAttrs' (name: pkg: lib.nameValuePair "${name}-runtime-deps" pkg) runtimeDepsPackages
+// lib.optionalAttrs p.isLinux {
+  nixos-module-hardening-and-models =
+    let
+      defaultSys = evalModule { };
+      defaultSvc = defaultSys.config.systemd.services.comfyui.serviceConfig;
+      homeComfySys = evalModule { dataDir = "/home/comfyui/data"; };
+      homeComfySvc = homeComfySys.config.systemd.services.comfyui.serviceConfig;
+      sharedGroupSys = evalModule {
+        user = "comfyui";
+        group = "users";
+      };
+      sharedGroupSvc = sharedGroupSys.config.systemd.services.comfyui.serviceConfig;
+      homeUserSys = evalModule {
+        user = "alice";
+        group = "users";
+        dataDir = "/home/alice/ai";
+      };
+      homeUserSvc = homeUserSys.config.systemd.services.comfyui.serviceConfig;
+      overrideProtectHomeSys = nixpkgs.lib.nixosSystem {
+        system = p.system;
+        modules = [
+          nixosModule
+          {
+            system.stateVersion = "26.05";
+            services.comfyui = {
+              enable = true;
+              dataDir = "/home/comfyui/data";
+            };
+            systemd.services.comfyui.serviceConfig = {
+              ProtectHome = false;
+              CapabilityBoundingSet = [ "CAP_NET_BIND_SERVICE" ];
+            };
+          }
+        ];
+      };
+      overrideProtectHomeSvc = overrideProtectHomeSys.config.systemd.services.comfyui.serviceConfig;
+      dualListenSys = evalModule {
+        listenAddress = [
+          "127.0.0.1"
+          "::1"
+          "127.0.0.1"
+        ];
+      };
+      strListenSys = evalModule { listenAddress = "0.0.0.0"; };
+      modelsSys = evalModule {
+        dataDir = "/__COMFY TEST DATADIR__";
+        models = [
+          {
+            name = "My Model (v1) \$foo.safetensors";
+            url = "https://example.invalid/model.safetensors";
+            hash = "sha256-AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=";
+            installPaths = [
+              "checkpoints"
+              "loras"
+            ];
+          }
+          {
+            name = "-upscaler.pth";
+            url = "https://example.invalid/upscaler.pth";
+            hash = "sha256-BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB=";
+            installPaths = "upscale_models";
+          }
+        ];
+      };
+      emptyModelsSys = evalModule {
+        dataDir = "/__COMFY TEST DATADIR__";
+        models = [ ];
+      };
+      dupModelsSys = evalModule {
+        models = [
+          {
+            name = "same.safetensors";
+            url = "https://example.invalid/a.safetensors";
+            hash = "sha256-AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=";
+            installPaths = "checkpoints";
+          }
+          {
+            name = "same.safetensors";
+            url = "https://example.invalid/b.safetensors";
+            hash = "sha256-BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB=";
+            installPaths = [ "checkpoints" ];
+          }
+        ];
+      };
+      dupSingleModelSys = evalModule {
+        models = [
+          {
+            name = "dup.safetensors";
+            url = "https://example.invalid/a.safetensors";
+            hash = "sha256-AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=";
+            installPaths = [
+              "checkpoints"
+              "checkpoints"
+            ];
+          }
+        ];
+      };
+      failsEval =
+        cfg:
+        !(builtins.tryEval (
+          builtins.seq (evalModule cfg).config.systemd.services.comfyui.serviceConfig.ExecStart true
+        )).success
+        || !(builtins.tryEval (builtins.seq (evalModule cfg).config.systemd.services.comfyui.preStart true))
+        .success;
+      badModel = name: installPaths: {
+        models = [
+          {
+            inherit name installPaths;
+            url = "https://example.invalid/x.safetensors";
+            hash = "sha256-AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=";
+          }
+        ];
+      };
+      modelsPreStartFile = pkgs.writeText "comfyui-models-prestart.sh" (
+        builtins.unsafeDiscardStringContext modelsSys.config.systemd.services.comfyui.preStart
+      );
+      emptyPreStartFile = pkgs.writeText "comfyui-empty-prestart.sh" (
+        builtins.unsafeDiscardStringContext emptyModelsSys.config.systemd.services.comfyui.preStart
+      );
+    in
+    assert defaultSvc.ProtectHome == true;
+    assert defaultSvc.RemoveIPC == true;
+    assert defaultSvc.CapabilityBoundingSet == "";
+    assert defaultSvc.PrivateDevices == false;
+    assert defaultSvc.ProtectClock == true;
+    assert defaultSvc.ProtectHostname == true;
+    assert defaultSvc.ProtectKernelLogs == true;
+    assert defaultSvc.StateDirectoryMode == "0750";
+    assert defaultSvc.SystemCallArchitectures == "native";
+    assert lib.elem "AF_NETLINK" defaultSvc.RestrictAddressFamilies;
+    assert homeComfySvc.ProtectHome == "tmpfs";
+    assert homeComfySvc.BindPaths == [ "/home/comfyui/data" ];
+    assert homeComfySvc.RemoveIPC == true;
+    assert sharedGroupSvc.RemoveIPC == false;
+    assert homeUserSvc.ProtectHome == false;
+    assert homeUserSvc.RemoveIPC == false;
+    assert !(homeUserSvc ? BindPaths);
+    assert overrideProtectHomeSvc.ProtectHome == false;
+    assert overrideProtectHomeSvc.CapabilityBoundingSet == [ "CAP_NET_BIND_SERVICE" ];
+    assert strListenSys.config.services.comfyui.listenAddress == "0.0.0.0";
+    assert lib.hasInfix "--listen 127.0.0.1" defaultSvc.ExecStart;
+    assert lib.hasInfix "--listen 0.0.0.0"
+      strListenSys.config.systemd.services.comfyui.serviceConfig.ExecStart;
+    assert lib.hasInfix "--listen 127.0.0.1,::1"
+      dualListenSys.config.systemd.services.comfyui.serviceConfig.ExecStart;
+    assert
+      !(lib.hasInfix "127.0.0.1,::1,127.0.0.1" dualListenSys.config.systemd.services.comfyui.serviceConfig.ExecStart);
+    assert
+      !(lib.any (
+        a: !a.assertion && lib.hasInfix "services.comfyui" a.message
+      ) modelsSys.config.assertions);
+    assert lib.any (
+      a: !a.assertion && lib.hasInfix "duplicate target path" a.message
+    ) dupModelsSys.config.assertions;
+    assert lib.any (
+      a: !a.assertion && lib.hasInfix "duplicate target path" a.message
+    ) dupSingleModelSys.config.assertions;
+    assert failsEval { listenAddress = ""; };
+    assert failsEval { listenAddress = [ ]; };
+    assert failsEval { listenAddress = "-bad"; };
+    assert failsEval {
+      listenAddress = [
+        "127.0.0.1"
+        " ::1"
+      ];
+    };
+    assert failsEval (badModel "../escape.safetensors" "checkpoints");
+    assert failsEval (badModel "." "checkpoints");
+    assert failsEval (badModel ".." "checkpoints");
+    assert failsEval (badModel "   " "checkpoints");
+    assert failsEval (badModel "ok.safetensors" "../escape");
+    assert failsEval (badModel "ok.safetensors" "-bad");
+    assert failsEval (badModel "ok.safetensors" [ ]);
+    pkgs.runCommand "nixos-module-hardening-and-models" { } ''
+      bash -n ${modelsPreStartFile}
+      bash -n ${emptyPreStartFile}
+
+      tmp=$(mktemp -d)
+      data="$tmp/my data dir"
+      mkdir -p "$data"
+
+      sed "s|/__COMFY TEST DATADIR__|$data|g" ${emptyPreStartFile} > "$tmp/empty.sh"
+      sed "s|/__COMFY TEST DATADIR__|$data|g" ${modelsPreStartFile} > "$tmp/models.sh"
+
+      # 1. Empty models on fresh dataDir exits 0 without creating models/
+      bash -euo pipefail "$tmp/empty.sh"
+      test ! -e "$data/models"
+
+      # 2. Pre-create a manual file and a broken non-store symlink that must NOT be clobbered,
+      #    plus a broken /nix/store symlink that MUST be replaced.
+      mkdir -p "$data/models/loras" "$data/models/upscale_models" "$data/models/checkpoints"
+      echo "manual" > "$data/models/loras/My Model (v1) \$foo.safetensors"
+      ln -s /nonexistent/manual-target "$data/models/upscale_models/-upscaler.pth"
+      ln -s /nix/store/00000000000000000000000000000000-stale "$data/models/checkpoints/My Model (v1) \$foo.safetensors"
+
+      bash -euo pipefail "$tmp/models.sh"
+      test -L "$data/models/checkpoints/My Model (v1) \$foo.safetensors"
+      test "$(readlink -- "$data/models/checkpoints/My Model (v1) \$foo.safetensors")" != "/nix/store/00000000000000000000000000000000-stale"
+      test -f "$data/models/loras/My Model (v1) \$foo.safetensors"
+      test ! -L "$data/models/loras/My Model (v1) \$foo.safetensors"
+      test "$(cat "$data/models/loras/My Model (v1) \$foo.safetensors")" = "manual"
+      test "$(readlink -- "$data/models/upscale_models/-upscaler.pth")" = "/nonexistent/manual-target"
+
+      # 3. Transitioning back to models = [] cleans managed Nix-store symlinks and state file,
+      #    while leaving manual files and non-store symlinks untouched.
+      bash -euo pipefail "$tmp/empty.sh"
+      test ! -L "$data/models/checkpoints/My Model (v1) \$foo.safetensors"
+      test ! -e "$data/models/.comfy-declarative-models"
+      test "$(cat "$data/models/loras/My Model (v1) \$foo.safetensors")" = "manual"
+      test "$(readlink -- "$data/models/upscale_models/-upscaler.pth")" = "/nonexistent/manual-target"
+
+      touch $out
+    '';
+}
 // lib.optionalAttrs (packages ? cuda) {
   cuda-torch-runtime-deps = mkTorchRuntimeDeps "cuda" [
     "cuda-bindings"
